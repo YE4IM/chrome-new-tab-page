@@ -2,6 +2,22 @@
 
 [**English**](./CHANGELOG.md) | [中文](./CHANGELOG-zh-CN.md)
 
+## [2.3.2] - 2026-11-30
+
+New tabs that already have a saved homepage redirect from the page head, and advanced settings are grouped into tabs. A homepage left in Chrome sync is no longer imported.
+
+### Changed
+
+- The current homepage sits with the extension name at the top of Options. With advanced features on, temporary homepage, weekly schedule, and time preview open as separate tabs.
+- When a local homepage mirror is available, the new tab navigates before the settings script loads. If that navigation is already underway, the recovery page waits instead of starting another redirect.
+- If saved settings cannot be read and no local mirror is available, the recovery page asks you to open the homepage manually.
+- The one-time import of a homepage left in Chrome sync is removed. A homepage already saved on this device stays as it is. If this device never opened the extension after 2.2.2, set the homepage again in Options.
+- Simplified Chinese labels for the weekly schedule now say「每周安排」.
+
+### Maintenance & Dependencies
+
+- Added English copies of the browser test report and the optimization review. The English introduction links to the English report.
+
 ## [2.3.1] - 2026-11-29
 
 Choose whether new tabs follow a schedule or always open your base homepage, with independent saving for base and schedule forms, custom date/time and dropdown controls, and a refreshed extension icon and interface.
@@ -87,6 +103,7 @@ The first release lets Chrome open a homepage of your choice in every new tab. T
 - Use the options and recovery pages in English or Simplified Chinese. The extension follows the browser language and falls back to English.
 - The extension requests only the `storage` permission and loads site icons locally.
 
+[2.3.2]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.2.2...v2.3.0
 [2.2.2]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.2.1...v2.2.2

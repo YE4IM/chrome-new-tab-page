@@ -8,7 +8,7 @@
 
 A Chrome extension that opens a website of your choice whenever you open a new tab.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=flat&labelColor=1F2A37)](./LICENSE) [![Version: 2.3.1](https://img.shields.io/badge/Version-2.3.1-D9381E?style=flat&labelColor=1F2A37)](./manifest.json) [![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-0E8274?style=flat&labelColor=1F2A37)](./src) [![Platform: Browser Extension](https://img.shields.io/badge/Platform-Browser%20Extension-C6286B?style=flat&labelColor=1F2A37)](./manifest.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=flat&labelColor=1F2A37)](./LICENSE) [![Version: 2.3.2](https://img.shields.io/badge/Version-2.3.2-D9381E?style=flat&labelColor=1F2A37)](./manifest.json) [![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-0E8274?style=flat&labelColor=1F2A37)](./src) [![Platform: Browser Extension](https://img.shields.io/badge/Platform-Browser%20Extension-C6286B?style=flat&labelColor=1F2A37)](./manifest.json)
 
 [Go to installation](#installation)
 
@@ -68,7 +68,7 @@ Run the tests from the repository root.
 node --test
 ```
 
-See the [browser test report](./docs/实机测试报告.md) for the Chrome upgrade and restart checks.
+See the [browser test report](./docs/browser-test-report.md) for the Chrome upgrade and restart checks.
 
 ## Changelog
 

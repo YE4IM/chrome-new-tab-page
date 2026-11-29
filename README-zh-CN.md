@@ -8,7 +8,7 @@
 
 一款 Chrome 扩展，让每个新标签页自动打开你选定的网站。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=flat&labelColor=1F2A37)](./LICENSE) [![Version: 2.3.1](https://img.shields.io/badge/Version-2.3.1-D9381E?style=flat&labelColor=1F2A37)](./manifest.json) [![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-0E8274?style=flat&labelColor=1F2A37)](./src) [![Platform: Browser Extension](https://img.shields.io/badge/Platform-Browser%20Extension-C6286B?style=flat&labelColor=1F2A37)](./manifest.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=flat&labelColor=1F2A37)](./LICENSE) [![Version: 2.3.2](https://img.shields.io/badge/Version-2.3.2-D9381E?style=flat&labelColor=1F2A37)](./manifest.json) [![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-0E8274?style=flat&labelColor=1F2A37)](./src) [![Platform: Browser Extension](https://img.shields.io/badge/Platform-Browser%20Extension-C6286B?style=flat&labelColor=1F2A37)](./manifest.json)
 
 [查看安装步骤](#安装)
 
@@ -20,7 +20,7 @@
 
 ## 概述
 
-新标签页可以打开常用搜索引擎、工作看板或本地服务。你可以设置每周时段，也可以在开会时临时切换到会议页面。
+新标签页可以打开常用搜索引擎、工作看板或本地服务。你可以设置每周安排，也可以在开会时临时切换到会议页面。
 
 ## 环境要求
 
@@ -41,18 +41,18 @@
 
 ## 用法
 
-打开**启用高级功能**开关后，即可使用临时主页、每周时段和按时间预览。全新安装默认关闭。从 2.3.0 升级时，如果有已保存的每周规则或仍有效的临时主页，开关会自动打开。
+打开**启用高级功能**开关后，即可使用临时主页、每周安排和按时间预览。全新安装默认关闭。从 2.3.0 升级时，如果有已保存的每周规则或仍有效的临时主页，开关会自动打开。
 
 | 目标 | 选项中的操作 |
 | --- | --- |
 | 设置基础主页 | 选择 Kagi、Google、Bing 或 DuckDuckGo，也可输入 HTTP 或 HTTPS 网址。省略协议时使用 HTTPS。访问本地 HTTP 服务时填写完整地址，例如 `http://localhost:3000/`。 |
-| 按每周时段切换 | 在**每周时段**中填写名称、开始星期、起止时间和目标网址。规则在开始时刻生效，在结束时刻失效。周五 22:00 至 02:00 会持续到周六凌晨。启用的时段若有重叠，需先调整再保存。每周时段与基础主页分开保存。 |
+| 按每周安排切换 | 在**每周安排**中填写名称、开始星期、起止时间和目标网址。规则在开始时刻生效，在结束时刻失效。周五 22:00 至 02:00 会持续到周六凌晨。启用的时段若有重叠，需先调整再保存。每周安排与基础主页分开保存。 |
 | 临时切换主页 | 在**临时主页**中输入网址，选择启用 30 分钟、1 小时或持续至指定时间。点击**提前结束**后，下一个新标签页按当前排程跳转。 |
 | 查看跳转目标 | **当前主页**始终显示现在会打开的地址。启用高级功能后，可在**按时间预览**中指定本地日期和时间，或查看临时主页到期时的结果。预览包含草稿，新标签页使用已保存的排程。 |
 
-启用高级功能后，新标签页依次检查临时主页、每周时段和基础主页。每周时段跟随设备当地时间。关闭开关后，下一个新标签页会打开基础主页，已保存的规则和临时主页的原到期时间都会保留。重新开启时，已到期的临时主页会被跳过。
+启用高级功能后，新标签页依次检查临时主页、每周安排和基础主页。每周安排跟随设备当地时间。关闭开关后，下一个新标签页会打开基础主页，已保存的规则和临时主页的原到期时间都会保留。重新开启时，已到期的临时主页会被跳过。
 
-<img src="./docs/screenshots/options-2.3.1-advanced-zh-CN.png" alt="高级设置显示临时主页、每周时段和时间预览" width="720">
+<img src="./docs/screenshots/options-2.3.1-advanced-zh-CN.png" alt="高级设置显示临时主页、每周安排和时间预览" width="720">
 
 主页设置仅保存在当前设备。扩展仅申请 `storage` 权限。选项页和恢复页支持英文与简体中文，其他语言使用英文。
 

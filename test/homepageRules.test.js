@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  resolveHomepage, validateSchedule, sanitizeSchedule, normalizeTemporaryHomepage,
+  resolveHomepage, validateSchedule, reviseSchedule, sanitizeSchedule, normalizeTemporaryHomepage,
 } = require('../src/shared/homepage.js');
 
 const base = 'https://kagi.com/';
@@ -65,6 +65,20 @@ test('validation reports actual intersections, permits adjacent rules and exclud
   assert.deepEqual(validateSchedule([rule({ start: '18:00' })]).errors, [
     { code: 'equalTimes', index: 0, field: 'end' },
   ]);
+});
+
+test('editing one rule revises only that row and matches a full validation', () => {
+  const first = rule();
+  const second = rule({ id: 'second', name: 'Second', start: '12:00', end: '13:00' });
+  const third = rule({ id: 'third', name: 'Third', days: [6], start: '10:00', end: '12:00' });
+  const previous = validateSchedule([first, second, third]);
+  const edited = rule({ id: 'second', name: 'Second', start: '10:00', end: '15:00' });
+  const raw = [first, edited, third];
+  const revised = reviseSchedule(raw, 1, previous);
+  const full = validateSchedule(raw);
+  assert.deepEqual(revised.rules, full.rules);
+  assert.deepEqual(revised.errors, full.errors);
+  assert.deepEqual(reviseSchedule(raw, 1, revised).errors, full.errors);
 });
 
 test('repair skips only unusable or conflicting rules and validates temporary data independently', () => {

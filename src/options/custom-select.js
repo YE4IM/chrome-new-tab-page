@@ -435,7 +435,6 @@
       if (describedBy) trigger.setAttribute('aria-describedby', describedBy);
       else trigger.removeAttribute('aria-describedby');
 
-      trigger.disabled = select.disabled;
     };
 
     const syncDisplay = () => {
@@ -477,13 +476,11 @@
     select.focus = (opts) => trigger.focus(opts);
 
     if (typeof MutationObserver !== 'undefined') {
-      const observer = new MutationObserver(() => {
-        syncAria();
-        syncAfterProgrammaticChange();
-      });
-      observer.observe(select, {
+      new MutationObserver(syncAria).observe(select, {
         attributes: true,
         attributeFilter: ['aria-invalid', 'aria-describedby', 'disabled'],
+      });
+      new MutationObserver(syncAfterProgrammaticChange).observe(select, {
         childList: true,
         subtree: true,
         characterData: true,

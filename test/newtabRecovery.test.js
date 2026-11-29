@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const homepageRules = require('../src/shared/homepage.js');
 
 const script = fs.readFileSync(require.resolve('../src/newtab/newtab.js'), 'utf8');
+const redirectScript = fs.readFileSync(require.resolve('../src/newtab/redirect.js'), 'utf8');
 const sharedScripts = ['homepage.js', 'settings.js'].map((file) =>
   fs.readFileSync(require.resolve(`../src/shared/${file}`), 'utf8'));
 const { DEFAULT_HOMEPAGE: defaultHomepage } = homepageRules;
@@ -61,6 +62,51 @@ function runRedirect({ loadSettings, replace, mirror, now = () => Date.now(), re
   return { finished, elements, navigations, timeOut: () => timer() };
 }
 
+function runHeadRedirect({ mirror, replace } = {}) {
+  const writes = [];
+  const navigations = [];
+  const store = new Map();
+  if (mirror !== undefined) store.set('localHomepageConfigV1', JSON.stringify(mirror));
+  const context = {
+    localStorage: {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    },
+    location: { replace(url) { navigations.push(url); replace?.(url); } },
+    document: { write(html) { writes.push(html); } },
+    Date,
+    URL,
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(require.resolve('../src/shared/homepage.js'), 'utf8'), context);
+  vm.runInContext(redirectScript, context);
+  return { navigations, writes, navigating: context.__ntpNavigating };
+}
+
+test('镜像命中时 head 脚本立即跳转，不加载存储层', () => {
+  const head = runHeadRedirect({
+    mirror: { version: 2, homepage: savedHomepage, rules: [], temporaryHomepage: null, advancedEnabled: false },
+  });
+  assert.deepEqual(head.navigations, [savedHomepage]);
+  assert.equal(head.navigating, savedHomepage);
+  assert.deepEqual(head.writes, []);
+});
+
+test('镜像缺失或跳转失败时才插入存储层脚本', () => {
+  const missing = runHeadRedirect();
+  assert.deepEqual(missing.navigations, []);
+  assert.match(missing.writes.join(''), /settings\.js/);
+
+  const failed = runHeadRedirect({
+    mirror: { version: 2, homepage: savedHomepage, rules: [], temporaryHomepage: null, advancedEnabled: false },
+    replace() { throw new Error('Navigation failed'); },
+  });
+  assert.deepEqual(failed.navigations, [savedHomepage]);
+  assert.equal(failed.navigating, undefined);
+  assert.match(failed.writes.join(''), /settings\.js/);
+});
+
 test('读取完成后跳转超时：手动链接使用已读取的主页和完整查询参数', async () => {
   const tab = runRedirect();
   await tab.finished;
@@ -76,33 +122,55 @@ test('导航抛出异常：立即显示恢复页并保留已读取的主页', as
   assert.equal(tab.elements.get('message').textContent, 'recoveryRedirectFail');
 });
 
-test('迁移尚未完成时先显示已读取的本机主页，随后更新为迁移地址', async () => {
+test('本机读取完成前不跳转，完成后只跳转一次', async () => {
   let finishLoad;
-  const tab = runRedirect({ loadSettings(onLocalSettings) {
-    onLocalSettings({ homepage: fallbackHomepage });
+  const tab = runRedirect({ loadSettings() {
     return new Promise((resolve) => { finishLoad = resolve; });
   } });
   tab.timeOut();
-  assert.equal(tab.elements.get('target').href, fallbackHomepage);
+  assert.deepEqual(tab.navigations, []);
+  assert.equal(tab.elements.get('target').href, defaultHomepage);
   finishLoad({ homepage: savedHomepage });
   await tab.finished;
+  assert.deepEqual(tab.navigations, [savedHomepage]);
   assert.equal(tab.elements.get('target').href, savedHomepage);
 });
 
-test('本机读取失败时，有效缓存优先，否则恢复链接使用默认主页', async () => {
-  for (const homepage of [fallbackHomepage, undefined]) {
-    let availableConfig;
-    const tab = runRedirect({
-      mirror: () => availableConfig,
-      async loadSettings() {
-        if (homepage) availableConfig = { homepage };
-        throw new Error('Read failed');
-      },
-    });
-    await tab.finished;
-    assert.equal(tab.elements.get('target').href, homepage || defaultHomepage);
-    assert.equal(tab.elements.get('message').textContent, 'recoveryLoadFail');
-  }
+test('本机读取失败时，有效缓存仍然跳转，没有缓存时留在恢复页', async () => {
+  let availableConfig;
+  const cached = runRedirect({
+    mirror: () => availableConfig,
+    async loadSettings() {
+      availableConfig = { homepage: fallbackHomepage };
+      throw new Error('Read failed');
+    },
+  });
+  await cached.finished;
+  assert.deepEqual(cached.navigations, [fallbackHomepage]);
+  assert.equal(cached.elements.get('target').href, fallbackHomepage);
+  assert.equal(cached.elements.get('message').textContent, 'recoveryLoadFail');
+
+  const uncached = runRedirect({
+    mirror: () => undefined,
+    async loadSettings() { throw new Error('Read failed'); },
+  });
+  await uncached.finished;
+  assert.deepEqual(uncached.navigations, []);
+  assert.equal(uncached.elements.get('target').href, defaultHomepage);
+  assert.equal(uncached.elements.get('message').textContent, 'recoveryLoadFail');
+});
+
+test('本机配置读取完成后跳转一次，恢复页使用同一地址', async () => {
+  let finishLoad;
+  const tab = runRedirect({ loadSettings() {
+    return new Promise((resolve) => { finishLoad = resolve; });
+  } });
+  assert.deepEqual(tab.navigations, []);
+  finishLoad({ homepage: savedHomepage });
+  await tab.finished;
+  assert.deepEqual(tab.navigations, [savedHomepage]);
+  tab.timeOut();
+  assert.equal(tab.elements.get('target').href, savedHomepage);
 });
 
 test('已有固定主页缓存时同步跳转一次，超时仍使用同一个地址', async () => {

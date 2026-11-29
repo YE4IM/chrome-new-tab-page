@@ -1,11 +1,11 @@
 {
   "extName": { "message": "Homepage New Tab" },
-  "extDescription": { "message": "Redirect the new tab to your custom homepage" },
+  "extDescription": { "message": "Redirects new tabs to a homepage you choose." },
   "pageTitle": { "message": "Homepage Settings · Homepage New Tab" },
   "headerSubtitle": { "message": "Choose what opens in a new tab." },
   "fieldsetAria": { "message": "Homepage settings" },
   "homepageLabel": { "message": "Base homepage URL" },
-  "hpHelp": { "message": "Supports domains, intranet addresses and IPv6. HTTPS is assumed when the scheme is omitted; use http:// for local services." },
+  "hpHelp": { "message": "Supports domains, intranet addresses, and IPv6. HTTPS is assumed when the scheme is omitted; use http:// for local services." },
   "errMsg": { "message": "Enter a valid HTTP or HTTPS URL, e.g. kagi.com or http://localhost:3000/." },
   "presetsLabel": { "message": "Popular sites" },
   "chipsAria": { "message": "Quickly fill in a homepage URL" },
@@ -18,7 +18,7 @@
   "advancedHelp": { "message": "Set a temporary homepage, schedule weekly changes, or preview what opens at a specific time." },
   "advancedOn": { "message": "Advanced features enabled." },
   "advancedOff": { "message": "Advanced features disabled." },
-  "homepageConflict": { "message": "Another options tab changed the homepage. Review the saved address before continuing." },
+  "homepageConflict": { "message": "Another settings tab changed the homepage. Review the saved address before continuing." },
   "savedHomepage": { "message": "View saved homepage" },
   "useSavedHomepage": { "message": "Load saved homepage" },
   "retryBtn": { "message": "Reload settings" },
@@ -47,7 +47,7 @@
   "recoverySettings": { "message": "Homepage settings" },
   "recoveryRetry": { "message": "Retry" },
   "recoverySlow": { "message": "Redirect hasn't finished yet — open the homepage manually or check settings." },
-  "recoveryLoadFail": { "message": "Couldn’t read saved settings. Trying to open the homepage." },
+  "recoveryLoadFail": { "message": "Couldn't read saved settings. Open the homepage manually or check settings." },
   "recoveryRedirectFail": { "message": "Automatic redirect failed — open the homepage manually or check settings." },
   "currentTitle": { "message": "Current homepage" },
   "temporaryTitle": { "message": "Temporary homepage" },
@@ -61,7 +61,7 @@
   "replaceTemporary": { "message": "Replace temporary homepage" },
   "endTemporary": { "message": "End early" },
   "weeklyTitle": { "message": "Weekly schedule" },
-  "scheduleHelp": { "message": "Rules use this device’s local time. Overnight rules start on the selected days." },
+  "scheduleHelp": { "message": "Rules use this device's local time. Overnight rules start on the selected days." },
   "addRule": { "message": "Add rule" },
   "removeRule": { "message": "Remove" },
   "removeNamedRule": {
@@ -114,6 +114,7 @@
     "message": "“$NAME$” · $TIMES$",
     "placeholders": { "name": { "content": "$1" }, "times": { "content": "$2" } }
   },
+  "sourceScheduleMissing": { "message": "Scheduled rule is unavailable." },
   "sourceTemporary": { "message": "Temporary homepage" },
   "currentTemporary": {
     "message": "Temporary homepage until $DATE$. Then opens $URL$.",
@@ -152,6 +153,5 @@
   "pickerMinuteAria": { "message": "Minute" },
   "pickerNow": { "message": "Now" },
   "pickerClear": { "message": "Clear" },
-  "pickerDone": { "message": "Done" },
-  "pickerToday": { "message": "Today" }
+  "pickerDone": { "message": "Done" }
 }

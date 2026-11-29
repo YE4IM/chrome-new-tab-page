@@ -110,12 +110,95 @@
   }
 
   function validateSchedule(rules) {
-    return checkSchedule(rules, false);
+    const result = checkSchedule(rules, false);
+    result.inputCount = Array.isArray(rules) ? rules.length : 0;
+    return result;
+  }
+
+  // Revalidate one edited row against the other rows. Overlaps that do not
+  // involve that row stay as they were, so typing does not rescan every pair.
+  function reviseSchedule(rawRules, changedIndex, previous) {
+    const full = () => validateSchedule(rawRules);
+    if (!previous || !Array.isArray(rawRules) || previous.inputCount !== rawRules.length ||
+        !Number.isInteger(changedIndex) || changedIndex < 0 || changedIndex >= rawRules.length) {
+      return full();
+    }
+    const changed = rawRules[changedIndex];
+    const changedId = typeof changed?.id === 'string' ? changed.id.trim() : '';
+    if (changedId && rawRules.some((rule, index) => index !== changedIndex && rule?.id?.trim?.() === changedId)) {
+      return full();
+    }
+
+    const errors = previous.errors.filter((error) =>
+      error.index !== changedIndex && error.otherIndex !== changedIndex);
+    const rules = [];
+    const ids = new Set();
+    const segmentsByDay = Array.from({ length: 7 }, () => []);
+    let changedRule = null;
+
+    for (const [index, raw] of rawRules.entries()) {
+      if (index === changedIndex) {
+        changedRule = normalizeRule(raw, index, errors);
+        if (!changedRule || ids.has(changedRule.id)) {
+          if (changedRule) errors.push({ code: 'invalidRule', index, field: 'id' });
+          changedRule = null;
+          continue;
+        }
+        ids.add(changedRule.id);
+        rules.push(changedRule);
+        continue;
+      }
+      const localErrors = [];
+      const rule = normalizeRule(raw, index, localErrors);
+      if (!rule || localErrors.length || ids.has(rule.id)) continue;
+      ids.add(rule.id);
+      rules.push(rule);
+      if (!rule.enabled) continue;
+      for (const segment of ruleSegments(rule)) segmentsByDay[segment.day].push({ ...segment, index });
+    }
+
+    if (changedRule?.enabled) {
+      for (const segment of ruleSegments(changedRule)) {
+        for (const other of segmentsByDay[segment.day]) {
+          const start = Math.max(segment.start, other.start);
+          const end = Math.min(segment.end, other.end);
+          if (start < end) {
+            errors.push({
+              code: 'overlap',
+              index: Math.max(changedIndex, other.index),
+              otherIndex: Math.min(changedIndex, other.index),
+              day: segment.day,
+              start,
+              end,
+            });
+          }
+        }
+      }
+    }
+    return { rules, errors, inputCount: rawRules.length };
   }
 
   function sanitizeSchedule(rawRules) {
     const { rules, errors } = checkSchedule(rawRules, true);
     return { rules, needsRepair: errors.length > 0 };
+  }
+
+  const MIRROR_VERSION = 2;
+  const HOMEPAGE_MIRROR_KEY = 'localHomepageConfigV1';
+
+  function readHomepageMirror() {
+    try {
+      const cached = JSON.parse(localStorage.getItem(HOMEPAGE_MIRROR_KEY));
+      if (cached?.version !== MIRROR_VERSION || typeof cached.advancedEnabled !== 'boolean' ||
+          typeof cached.homepage !== 'string' ||
+          normalizeHomepage(cached.homepage) !== cached.homepage || !Array.isArray(cached.rules)) return null;
+      const { rules, needsRepair } = sanitizeSchedule(cached.rules);
+      const temporaryHomepage = normalizeTemporaryHomepage(cached.temporaryHomepage);
+      if (needsRepair || (cached.temporaryHomepage !== null && !temporaryHomepage)) return null;
+      return { homepage: cached.homepage, rules, temporaryHomepage, advancedEnabled: cached.advancedEnabled };
+    } catch {
+      return null;
+    }
   }
 
   function normalizeTemporaryHomepage(record) {
@@ -153,7 +236,7 @@
   }
 
   const api = {
-    DEFAULT_HOMEPAGE, normalizeHomepage, normalizeTemporaryHomepage, validateSchedule, sanitizeSchedule, resolveHomepage,
+    DEFAULT_HOMEPAGE, normalizeHomepage, normalizeTemporaryHomepage, validateSchedule, reviseSchedule, sanitizeSchedule, resolveHomepage, readHomepageMirror,
   };
   root.HomepageRules = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

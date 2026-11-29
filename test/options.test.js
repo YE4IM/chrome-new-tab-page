@@ -384,7 +384,7 @@ test('临时主页写入失败会保留两个表单的输入', async () => {
   assert.equal(page.target(), DEFAULT_HOMEPAGE);
   assert.equal(page.input.value, 'draft.example');
   assert.equal(page.element('temporaryUrl').value, 'meeting.example');
-  assert.equal(page.element('temporaryStatus').textContent, 'statusSaveFail');
+  assert.equal(page.element('temporaryStatus').textContent, 'statusSaveFail · storage unavailable');
 });
 
 test('结束临时主页时，另一设置页保留未保存的排程', async () => {
@@ -437,7 +437,9 @@ test('跨设置页切换时保留隐藏草稿，基础主页可独立保存且�
   advanceTo(temporaryHomepage.expiresAt);
   await switching.toggleAdvanced(true);
   await settle();
-  assert.equal(editing.element('scheduleForm').hidden, false);
+  assert.equal(editing.element('temporaryForm').hidden, false);
+  assert.equal(editing.element('scheduleForm').hidden, true);
+  assert.equal(editing.element('previewSection').hidden, true);
   assert.equal(editing.save.textContent, 'saveHomepage');
   assert.equal(editing.element('saveSchedule').textContent, 'saveBtn');
   assert.equal(editing.input.value, 'https://base.example/');
@@ -460,7 +462,7 @@ test('切换保存失败时恢复开关和当前模式，并保留主页草稿',
   assert.equal(page.element('temporaryForm').hidden, true);
   assert.equal(page.element('previewSection').hidden, true);
   assert.equal(page.target(), DEFAULT_HOMEPAGE);
-  assert.equal(page.element('advancedStatus').textContent, 'statusSaveFail');
+  assert.equal(page.element('advancedStatus').textContent, 'statusSaveFail · storage unavailable');
   assert.equal(page.input.value, 'draft.example');
   assert.equal(page.save.disabled, false);
 });
@@ -486,8 +488,8 @@ test('指定结束时刻必须在未来，写入后使用该时刻的时间戳',
   );
 });
 
-test('旧设置迁移暂时写入失败时，排程保存使用本机基准', async () => {
-  const { openPage, getHomepage } = setup('https://sync.example/', { persistedHomepage: DEFAULT_HOMEPAGE });
+test('保存基础主页时以当前已保存地址为冲突基准', async () => {
+  const { openPage, getHomepage } = setup('https://sync.example/');
   const page = openPage();
   await settle();
   assert.equal(page.input.value, 'https://sync.example/');
@@ -550,7 +552,7 @@ test('当前主页在基础和高级模式下都展示并跟随保存与模式�
   assert.equal(page.element('endTemporary').hidden, true);
 });
 
-test('基础主页与每周时段独立保存，各自保留对方的无效或未保存草稿', async () => {
+test('基础主页与每周安排独立保存，各自保留对方的无效或未保存草稿', async () => {
   const { openPage, loadSettings } = setup(DEFAULT_HOMEPAGE);
   const page = openPage();
   await settle();
@@ -575,7 +577,7 @@ test('基础主页与每周时段独立保存，各自保留对方的无效或�
   assert.equal(page.save.disabled, false);
 });
 
-test('跨设置页修改基础主页或每周时段互不冲突', async () => {
+test('跨设置页修改基础主页或每周安排互不冲突', async () => {
   const work = {
     id: 'work', name: 'Work', days: [5], start: '09:00', end: '18:00',
     homepage: 'https://work.example/', enabled: true,
@@ -608,7 +610,7 @@ test('跨设置页修改基础主页或每周时段互不冲突', async () => {
   assert.equal((await loadSettings()).rules.length, 3);
 });
 
-test('每周时段跨设置页冲突会展开每周时段并只阻止保存排程，不影响基础主页', async () => {
+test('每周安排跨设置页冲突会展开每周安排并只阻止保存排程，不影响基础主页', async () => {
   const { openPage, loadSettings } = setup(DEFAULT_HOMEPAGE);
   const first = openPage();
   const second = openPage();
@@ -638,7 +640,7 @@ test('每周时段跨设置页冲突会展开每周时段并只阻止保存排�
   assert.equal((await loadSettings()).rules[0].homepage, 'https://draft-rule.example/');
 });
 
-test('同一设置页并发提交基础主页、每周时段和临时主页全部保留', async () => {
+test('同一设置页并发提交基础主页、每周安排和临时主页全部保留', async () => {
   const now = new Date(2026, 10, 27, 17, 30).getTime();
   const { openPage, loadSettings } = setup(DEFAULT_HOMEPAGE, { now });
   const page = openPage();

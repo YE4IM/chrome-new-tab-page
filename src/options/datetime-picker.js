@@ -132,7 +132,6 @@
     pickerNow: '此刻',
     pickerClear: '清除',
     pickerDone: '确定',
-    pickerToday: '今天',
   };
   const dateFormatter = new Intl.DateTimeFormat(language, {
     year: 'numeric',
@@ -241,6 +240,8 @@
   let viewMonth = 0;
   let selectedDate = null;
   let draftTime = { hour: 0, minute: 0 };
+  let paintedHour = null;
+  let paintedMinute = null;
   let showingMonths = false;
   let positionFrame = 0;
 
@@ -582,7 +583,8 @@
           draftTime[part] = parsed;
           ensureDateWhenCommitting();
           commitDraft();
-          renderPopover({ scrollTime: true, keepTimeInputFocus: true });
+          syncTimeInputs(true);
+          paintTimeButtons();
           if (digits.length === 2 && nextField) {
             nextField.focus();
             nextField.select();
@@ -607,7 +609,9 @@
           field.select();
           ensureDateWhenCommitting();
           commitDraft();
-          renderPopover({ scrollTime: true, keepTimeInputFocus: true });
+          syncTimeInputs(true);
+          paintTimeButtons();
+          scrollTimePart(part);
         } else if (event.key === 'Enter') {
           event.preventDefault();
           closePopover({ focusTrigger: true });
@@ -722,6 +726,45 @@
     }
   }
 
+  function syncTimeInputs(keepTimeInputFocus) {
+    if (!popover) return;
+    if (!keepTimeInputFocus || document.activeElement !== popover.hourInput) {
+      popover.hourInput.value = pad2(draftTime.hour);
+    }
+    if (!keepTimeInputFocus || document.activeElement !== popover.minuteInput) {
+      popover.minuteInput.value = pad2(draftTime.minute);
+    }
+  }
+
+  function paintTimeButton(buttons, previous, next) {
+    if (previous === next) return;
+    const clear = buttons[previous];
+    if (clear) {
+      clear.classList.remove('is-selected');
+      clear.setAttribute('aria-selected', 'false');
+    }
+    const mark = buttons[next];
+    if (mark) {
+      mark.classList.add('is-selected');
+      mark.setAttribute('aria-selected', 'true');
+    }
+  }
+
+  function paintTimeButtons() {
+    if (!popover) return;
+    paintTimeButton(popover.hourCol.buttons, paintedHour, draftTime.hour);
+    paintTimeButton(popover.minuteCol.buttons, paintedMinute, draftTime.minute);
+    paintedHour = draftTime.hour;
+    paintedMinute = draftTime.minute;
+  }
+
+  function scrollTimePart(part) {
+    if (!popover) return;
+    const column = part === 'hour' ? popover.hourCol : popover.minuteCol;
+    const value = part === 'hour' ? draftTime.hour : draftTime.minute;
+    scrollColumnToValue(column.list, column.buttons, value);
+  }
+
   function renderPopover({ scrollTime = false, keepTimeInputFocus = false } = {}) {
     if (!popover || !activeEntry) return;
     const isTimeOnly = activeEntry.isTimeOnly;
@@ -765,23 +808,8 @@
       }
     }
 
-    if (!keepTimeInputFocus || document.activeElement !== popover.hourInput) {
-      popover.hourInput.value = pad2(draftTime.hour);
-    }
-    if (!keepTimeInputFocus || document.activeElement !== popover.minuteInput) {
-      popover.minuteInput.value = pad2(draftTime.minute);
-    }
-
-    popover.hourCol.buttons.forEach((btn, value) => {
-      const selected = value === draftTime.hour;
-      btn.classList.toggle('is-selected', selected);
-      btn.setAttribute('aria-selected', String(selected));
-    });
-    popover.minuteCol.buttons.forEach((btn, value) => {
-      const selected = value === draftTime.minute;
-      btn.classList.toggle('is-selected', selected);
-      btn.setAttribute('aria-selected', String(selected));
-    });
+    syncTimeInputs(keepTimeInputFocus);
+    paintTimeButtons();
 
     const actionMode = activeEntry.input.dataset.pickerAction;
     if (actionMode === 'clear') {
@@ -917,7 +945,6 @@
       if (describedBy) trigger.setAttribute('aria-describedby', describedBy);
       else trigger.removeAttribute('aria-describedby');
 
-      trigger.disabled = input.disabled;
     };
 
     const syncDisplay = () => {

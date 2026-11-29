@@ -5,7 +5,7 @@ const fs = require('node:fs');
 
 const source = fs.readFileSync(require.resolve('../src/shared/settings.js'), 'utf8');
 const coreSource = fs.readFileSync(require.resolve('../src/shared/homepage.js'), 'utf8');
-const keys = ['homepage', 'syncEnabled', 'homepageSchedule', 'temporaryHomepage', 'advancedEnabled'];
+const keys = ['homepage', 'homepageSchedule', 'temporaryHomepage', 'advancedEnabled'];
 const mirrorKey = 'localHomepageConfigV1';
 
 function mirrorValue(homepage) {
@@ -75,11 +75,13 @@ test('全新安装：只读本机，缓存默认地址', async () => {
   assert.equal(settings.readHomepageMirror()?.homepage, settings.DEFAULT_HOMEPAGE);
 });
 
-test('旧版同步关闭或非严格 true：使用本机地址，只访问本机存储', async () => {
-  for (const syncEnabled of [false, 1]) {
-    const { settings, calls } = setup({ local: { homepage: 'local.example', syncEnabled } });
+test('遗留的同步标记被忽略：只读本机地址并写入镜像', async () => {
+  for (const syncEnabled of [false, true, 1]) {
+    const { settings, calls, local } = setup({ local: { homepage: 'local.example', syncEnabled } });
     assert.equal((await settings.loadSettings()).homepage, 'https://local.example/');
     assert.deepEqual(calls, [['local.get', keys]]);
+    assert.equal(local.homepage, 'local.example');
+    assert.equal(local.syncEnabled, syncEnabled);
     assert.equal(settings.readHomepageMirror()?.homepage, 'https://local.example/');
   }
 });
@@ -103,88 +105,32 @@ test('本机读取只在镜像缺失或不一致时回写，之后跳过相同�
   }
 });
 
-test('旧版同步开启：一次迁移生效地址，后续读取和保存都只访问本机', async () => {
-  const { settings, calls, local, sync } = setup({
-    local: { homepage: 'local.example', syncEnabled: true },
-    sync: { homepage: 'synced.example' },
-  });
-  assert.equal((await settings.loadSettings()).homepage, 'https://synced.example/');
-  assert.equal(settings.readHomepageMirror()?.homepage, 'https://synced.example/');
-  assert.deepEqual(local, { homepage: 'https://synced.example/', syncEnabled: false });
-  assert.deepEqual(calls.map(([operation]) => operation), ['local.get', 'sync.get', 'local.set']);
-  sync.homepage = 'new-sync.example';
-  assert.equal((await settings.loadSettings()).homepage, 'https://synced.example/');
-  await settings.saveSettings({ homepage: 'new-local.example' });
-  assert.deepEqual(calls.slice(3).map(([operation]) => operation), ['local.get', 'local.get', 'local.set']);
-  assert.equal(sync.homepage, 'new-sync.example');
-});
-
-test('同步读取失败：暂用本机地址，不更新快速缓存，下一次重试迁移', async () => {
-  const { settings, calls, local, mirror } = setup({
-    local: { homepage: 'local.example', syncEnabled: true },
-    sync: { homepage: 'synced.example' },
-    failOnce: { 'sync.get': '暂时不可读' },
-  });
-  assert.equal((await settings.loadSettings()).homepage, 'https://local.example/');
-  assert.equal(local.syncEnabled, true);
-  assert.equal(mirror.has(mirrorKey), false);
-  assert.deepEqual(calls.map(([operation]) => operation), ['local.get', 'sync.get']);
-  assert.equal((await settings.loadSettings()).homepage, 'https://synced.example/');
-  assert.equal(local.syncEnabled, false);
-  assert.equal(settings.readHomepageMirror()?.homepage, 'https://synced.example/');
-});
-
-test('同步地址缺失或无效：保留本机主页，完成迁移', async () => {
-  for (const homepage of [undefined, 'file:///tmp/invalid']) {
-    const { settings, local } = setup({
-      local: { homepage: 'local.example', syncEnabled: true },
-      sync: { homepage },
-    });
-    assert.equal((await settings.loadSettings()).homepage, 'https://local.example/');
-    assert.equal(local.syncEnabled, false);
-    assert.equal(settings.readHomepageMirror()?.homepage, 'https://local.example/');
-  }
-});
-
-test('缺少本机与同步地址时写入默认主页', async () => {
-  const { settings, local } = setup({ local: { syncEnabled: true } });
+test('缺少本机地址时使用默认主页，不访问同步存储', async () => {
+  const { settings, local, calls } = setup({ local: { syncEnabled: true } });
   assert.equal((await settings.loadSettings()).homepage, settings.DEFAULT_HOMEPAGE);
-  assert.deepEqual(local, { syncEnabled: false, homepage: settings.DEFAULT_HOMEPAGE });
+  assert.deepEqual(local, { syncEnabled: true });
+  assert.deepEqual(calls, [['local.get', keys]]);
+  assert.equal(settings.readHomepageMirror()?.homepage, settings.DEFAULT_HOMEPAGE);
 });
 
-test('两处地址均无效：使用默认主页，仍提示修复本机的坏值', async () => {
-  const { settings, local } = setup({
+test('本机地址无效：使用默认主页，仍提示修复，且不读取同步区', async () => {
+  const { settings, local, calls } = setup({
     local: { homepage: 'file:///bad-local', syncEnabled: true },
-    sync: { homepage: 'file:///bad-sync' },
+    sync: { homepage: 'https://synced.example/' },
   });
   assert.deepEqual(copy(await settings.loadSettings()), state(settings.DEFAULT_HOMEPAGE, {
     needsRepair: true, warning: 'warnInvalidSaved',
   }));
-  assert.deepEqual(local, { homepage: 'file:///bad-local', syncEnabled: false });
+  assert.deepEqual(local, { homepage: 'file:///bad-local', syncEnabled: true });
+  assert.deepEqual(calls, [['local.get', keys]]);
   assert.equal(settings.readHomepageMirror()?.homepage, settings.DEFAULT_HOMEPAGE);
   for (const locale of ['en', 'zh_CN']) {
     assert.ok(require(`../_locales/${locale}/messages.json`).warnInvalidSaved.message);
   }
 });
 
-test('迁移写入失败：仍打开已取得的同步地址，下次重试', async () => {
-  const { settings, local, mirror } = setup({
-    local: { homepage: 'local.example', syncEnabled: true },
-    sync: { homepage: 'synced.example' },
-    failOnce: { 'local.set': '暂时不可写' },
-  });
-  const provisional = await settings.loadSettings();
-  assert.equal(provisional.homepage, 'https://synced.example/');
-  assert.equal(provisional.persistedHomepage, 'https://local.example/');
-  assert.equal(local.syncEnabled, true);
-  assert.equal(mirror.has(mirrorKey), false);
-  await settings.loadSettings();
-  assert.equal(local.syncEnabled, false);
-  assert.equal(settings.readHomepageMirror()?.homepage, 'https://synced.example/');
-});
-
-test('并行读取与保存：只迁移一次，用户保存的地址最终生效', async () => {
-  const { settings, calls, local, mirror } = setup({
+test('并行读取与保存：用户保存的地址最终生效，且只访问本机', async () => {
+  const { settings, calls, local } = setup({
     local: { homepage: 'local.example', syncEnabled: true },
     sync: { homepage: 'synced.example' },
   });
@@ -193,14 +139,14 @@ test('并行读取与保存：只迁移一次，用户保存的地址最终生�
     settings.loadSettings(),
     settings.saveSettings({ homepage: 'manual.example' }),
   ]);
-  assert.equal(first.homepage, 'https://synced.example/');
-  assert.equal(second.homepage, first.homepage);
-  assert.equal(calls.filter(([op]) => op === 'sync.get').length, 1);
+  assert.equal(first.homepage, 'https://local.example/');
+  assert.equal(second.homepage, 'https://local.example/');
+  assert.equal(calls.filter(([op]) => op.startsWith('sync.')).length, 0);
   assert.equal(local.homepage, 'https://manual.example/');
   assert.equal(settings.readHomepageMirror()?.homepage, local.homepage);
 });
 
-test('迁移未完成时手动保存：本机保存优先，之后跳过同步读取', async () => {
+test('手动保存只写本机，随后读取同一地址', async () => {
   const { settings, calls } = setup({ local: { syncEnabled: true }, sync: { homepage: 'synced.example' } });
   const result = await settings.saveSettings({ homepage: 'new-local.example' });
   assert.deepEqual(copy(result), state('https://new-local.example/'));
@@ -208,7 +154,7 @@ test('迁移未完成时手动保存：本机保存优先，之后跳过同步�
   assert.deepEqual(calls.map(([operation]) => operation), ['local.get', 'local.set', 'local.get']);
 });
 
-test('地址无效或本机保存失败：报错且不写同步存储', async () => {
+test('地址无效或本机保存失败：报错且不写存储', async () => {
   const { settings, calls, local } = setup({ failOnce: { 'local.set': '本机配额超限' } });
   await assert.rejects(settings.saveSettings({ homepage: 'javascript:alert(1)' }), /Invalid HTTP or HTTPS URL/);
   assert.deepEqual(calls, []);
@@ -339,50 +285,30 @@ test('页面持有旧版本时拒绝覆盖排程，也拒绝提前结束替换�
   assert.equal(local.temporaryHomepage.expiresAt, expiresAt);
 });
 
-test('旧版同步迁移更改基础主页后，同一排程版本的旧草稿也需要重新核对', async () => {
-  const { settings } = setup({
-    local: { homepage: 'local.example', syncEnabled: true, advancedEnabled: true },
-    sync: { homepage: 'synced.example' },
-    failOnce: { 'sync.get': 'Sync read failed' },
+test('另一页改过基础主页后，同一排程版本的旧草稿也需要重新核对', async () => {
+  const { settings, local } = setup({
+    local: { homepage: 'https://local.example/', advancedEnabled: true },
   });
   const draft = await settings.loadSettings();
-  const migrated = await settings.loadSettings();
-  assert.equal(migrated.revision, draft.revision);
-  assert.notEqual(migrated.homepage, draft.homepage);
+  local.homepage = 'https://other.example/';
   await assert.rejects(settings.saveSettings({
     homepage: 'draft.example', rules: [], expectedRevision: draft.revision, expectedHomepage: draft.homepage,
   }), { code: 'SCHEDULE_CONFLICT' });
-  assert.equal((await settings.loadSettings()).homepage, migrated.homepage);
+  assert.equal((await settings.loadSettings()).homepage, 'https://other.example/');
 });
 
-test('迁移写入暂时失败后，设置页仍可显式保存基础主页和排程', async () => {
-  const { settings, local } = setup({
+test('临时主页独立保存，并立即写入本机镜像', async () => {
+  const { settings, local, calls } = setup({
     local: { homepage: 'local.example', syncEnabled: true, advancedEnabled: true },
     sync: { homepage: 'synced.example' },
-    failOnce: { 'local.set': 'Storage operation failed' },
-  });
-  const draft = await settings.loadSettings();
-  const saved = await settings.saveSettings({
-    homepage: 'manual.example', rules: [workRule], expectedRevision: draft.revision, expectedHomepage: draft.persistedHomepage,
-  });
-  assert.equal(saved.homepage, 'https://manual.example/');
-  assert.equal(local.syncEnabled, false);
-});
-
-test('临时主页独立保存，不会将失败的旧版同步迁移标记为完成', async () => {
-  const { settings, local, calls } = setup({
-    local: { homepage: 'local.example', syncEnabled: true, advancedEnabled: true }, sync: { homepage: 'synced.example' },
   });
   const { temporaryHomepage } = await settings.saveTemporaryHomepage({ homepage: 'meeting.example', durationMs: 60000 });
   assert.equal(temporaryHomepage.expiresAt - temporaryHomepage.startsAt, 60000);
   assert.equal(local.syncEnabled, true);
+  assert.equal(local.homepage, 'local.example');
   assert.deepEqual(calls.map(([operation]) => operation), ['local.get', 'local.set']);
-  assert.equal(settings.readHomepageMirror(), null);
-  let provisional;
-  const result = await settings.loadSettings((value) => { provisional = value; });
-  assert.equal(provisional.homepage, 'https://local.example/');
-  assert.equal(result.homepage, 'https://synced.example/');
-  assert.equal(result.temporaryHomepage.homepage, temporaryHomepage.homepage);
+  assert.equal(settings.readHomepageMirror().temporaryHomepage.homepage, temporaryHomepage.homepage);
+  assert.equal(settings.readHomepageMirror().homepage, 'https://local.example/');
 });
 
 test('缓存无法删除或覆盖时阻止改写，避免下一页跳到旧地址', async () => {
@@ -414,7 +340,7 @@ test('本机存储拒绝写入时，下一次读取仍可重建权威配置的�
   assert.equal(settings.readHomepageMirror().homepage, 'https://base.example/');
 });
 
-test('saveSchedule 独立保存排程，不影响基础主页、临时主页或未完成的旧版迁移', async () => {
+test('saveSchedule 独立保存排程，不影响基础主页或临时主页', async () => {
   const { settings, local } = setup({
     local: { homepage: 'local.example', syncEnabled: true, advancedEnabled: true },
     sync: { homepage: 'synced.example' },
@@ -425,16 +351,17 @@ test('saveSchedule 独立保存排程，不影响基础主页、临时主页或�
   assert.deepEqual(copy(saved.rules), [workRule]);
   assert.equal(local.homepage, 'local.example');
   assert.equal(local.syncEnabled, true);
-  assert.equal(settings.readHomepageMirror(), null);
+  assert.equal(settings.readHomepageMirror().homepage, 'https://local.example/');
+  assert.deepEqual(copy(settings.readHomepageMirror().rules), [workRule]);
 
-  await settings.loadSettings();
   const { temporaryHomepage } = await settings.saveTemporaryHomepage({ homepage: 'meeting.example', durationMs: 60000 });
   const updatedRule = { ...workRule, homepage: 'https://updated-work.example/' };
   const afterSecondSave = await settings.saveSchedule({ rules: [updatedRule], expectedRevision: 1 });
-  assert.equal(afterSecondSave.homepage, 'https://synced.example/');
+  assert.equal(afterSecondSave.homepage, 'https://local.example/');
   assert.deepEqual(copy(afterSecondSave.temporaryHomepage), copy(temporaryHomepage));
   assert.deepEqual(copy(afterSecondSave.rules), [updatedRule]);
   assert.equal(afterSecondSave.revision, 2);
+  assert.equal(settings.readHomepageMirror().temporaryHomepage.homepage, temporaryHomepage.homepage);
 });
 
 test('saveSchedule 校验模式、版本冲突并可独立修复损坏排程', async () => {
@@ -461,7 +388,7 @@ test('saveSchedule 校验模式、版本冲突并可独立修复损坏排程', a
   );
 });
 
-test('并发保存基础主页、每周时段与临时主页时，三项设置全部保留', async () => {
+test('并发保存基础主页、每周安排与临时主页时，三项设置全部保留', async () => {
   const { settings, local } = setup({ local: { homepage: 'https://base.example/', advancedEnabled: true } });
   const initial = await settings.loadSettings();
   await Promise.all([

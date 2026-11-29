@@ -15,7 +15,7 @@
   "saveHomepage": { "message": "保存主页" },
   "homepageTitle": { "message": "基础主页" },
   "advancedLabel": { "message": "启用高级功能" },
-  "advancedHelp": { "message": "设置临时主页、每周时段，并预览指定时间会打开的网站。" },
+  "advancedHelp": { "message": "设置临时主页、每周安排，并预览指定时间会打开的网站。" },
   "advancedOn": { "message": "已启用高级功能。" },
   "advancedOff": { "message": "已关闭高级功能。" },
   "homepageConflict": { "message": "另一设置页已更改主页。请核对已保存的地址后继续。" },
@@ -47,7 +47,7 @@
   "recoverySettings": { "message": "主页设置" },
   "recoveryRetry": { "message": "重试" },
   "recoverySlow": { "message": "跳转尚未完成，可以手动打开主页或检查设置。" },
-  "recoveryLoadFail": { "message": "无法读取已保存的设置，正在尝试打开主页。" },
+  "recoveryLoadFail": { "message": "无法读取已保存的设置。请手动打开主页或检查设置。" },
   "recoveryRedirectFail": { "message": "自动跳转失败，请手动打开主页或检查设置。" },
   "currentTitle": { "message": "当前主页" },
   "temporaryTitle": { "message": "临时主页" },
@@ -60,7 +60,7 @@
   "startTemporary": { "message": "立即启用" },
   "replaceTemporary": { "message": "替换临时主页" },
   "endTemporary": { "message": "提前结束" },
-  "weeklyTitle": { "message": "每周时段" },
+  "weeklyTitle": { "message": "每周安排" },
   "scheduleHelp": { "message": "时段按设备本地时间执行。跨午夜的时段从所选星期开始。" },
   "addRule": { "message": "添加时段" },
   "removeRule": { "message": "删除" },
@@ -105,7 +105,7 @@
   "previewNow": { "message": "现在" },
   "previewExpiry": { "message": "临时主页到期时" },
   "previewDraft": { "message": "预览未保存的更改" },
-  "previewInvalidDraft": { "message": "请修正地址或每周时段后预览此草稿。" },
+  "previewInvalidDraft": { "message": "请修正地址或每周安排后预览此草稿。" },
   "repeatedLocalTime": { "message": "该本地时间会出现两次，将使用第一次。" },
   "invalidDate": { "message": "请选择有效的本地日期和时间。如果时钟调整跳过了此时刻，请另选一个时间。" },
   "invalidTemporaryDate": { "message": "请选择晚于当前时刻的有效本地日期和时间。" },
@@ -114,6 +114,7 @@
     "message": "时段「$NAME$」· $TIMES$",
     "placeholders": { "name": { "content": "$1" }, "times": { "content": "$2" } }
   },
+  "sourceScheduleMissing": { "message": "找不到对应的时段规则。" },
   "sourceTemporary": { "message": "临时主页" },
   "currentTemporary": {
     "message": "临时主页生效至$DATE$，届时打开 $URL$。",
@@ -128,14 +129,14 @@
   "temporaryChanged": { "message": "临时主页已在另一设置页更改。请核对当前主页后再试。" },
   "scheduleConflict": { "message": "另一设置页已保存修改。请核对其排程后再应用草稿。" },
   "savedSchedule": { "message": "查看已保存的排程" },
-  "noSavedRules": { "message": "没有每周时段" },
+  "noSavedRules": { "message": "没有每周安排" },
   "savedRuleSummary": {
     "message": "$NAME$ · $DAYS$ · $TIMES$ · $URL$ · $STATE$",
     "placeholders": { "name": { "content": "$1" }, "days": { "content": "$2" }, "times": { "content": "$3" }, "url": { "content": "$4" }, "state": { "content": "$5" } }
   },
   "useSavedSchedule": { "message": "载入已保存的排程" },
   "keepScheduleDraft": { "message": "保留我的草稿" },
-  "warnInvalidSchedule": { "message": "已跳过损坏或重叠的每周时段。请核对其余时段并保存排程以修复。" },
+  "warnInvalidSchedule": { "message": "已跳过损坏或重叠的每周安排。请核对其余安排并保存以修复。" },
   "warnInvalidTemporary": { "message": "已保存的临时主页无效。启用新的临时主页即可替换。" },
   "pickerPlaceholderDateTime": { "message": "选择日期和时间" },
   "pickerPlaceholderTime": { "message": "选择时间" },
@@ -152,6 +153,5 @@
   "pickerMinuteAria": { "message": "分钟" },
   "pickerNow": { "message": "此刻" },
   "pickerClear": { "message": "清除" },
-  "pickerDone": { "message": "确定" },
-  "pickerToday": { "message": "今天" }
+  "pickerDone": { "message": "确定" }
 }

@@ -18,7 +18,7 @@
     DEFAULT_HOMEPAGE, normalizeHomepage, loadSettings, saveSettings,
     saveSchedule, saveAdvancedEnabled, saveTemporaryHomepage, clearTemporaryHomepage,
   } = HomepageSettings;
-  const { resolveHomepage, validateSchedule } = HomepageRules;
+  const { resolveHomepage, validateSchedule, reviseSchedule } = HomepageRules;
   const form = byId('settingsForm');
   const homepageFieldsets = ['settingsFields', 'settingsActions'].map(byId);
   const scheduleForm = byId('scheduleForm');
@@ -47,6 +47,15 @@
   const temporaryStatus = byId('temporaryStatus');
   const previewDate = byId('previewDate');
   const language = chrome.i18n.getUILanguage();
+  const timeOnlyFormat = new Intl.DateTimeFormat(language, {
+    hour: 'numeric', minute: '2-digit', timeZone: 'UTC',
+  });
+  const dateTimeFormat = new Intl.DateTimeFormat(language, {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+  const zoneFormat = new Intl.DateTimeFormat(language, { timeZoneName: 'shortOffset' });
+  const zoneName = zoneFormat.resolvedOptions().timeZone;
+  const weekdayLabels = new Map();
   const dayOrder = [1, 2, 3, 4, 5, 6, 0];
   const minute = 60_000;
   const settingsKeys = ['homepage', 'homepageSchedule', 'temporaryHomepage', 'advancedEnabled'];
@@ -59,6 +68,7 @@
   let scheduleConflicting = false;
   let draftUrl;
   let draftRules;
+  let draftRuleSigs = [];
   let showRuleErrors = false;
   let activeChip;
   let logoKey;
@@ -73,7 +83,15 @@
   let scheduleBtnRevertTimer;
   let clockTimer;
   let previewMode = 'now';
+  let advancedPanel = 'temporary';
+  let homepageConflictKey = '';
+  let scheduleConflictKey = '';
   const rows = [];
+  const advancedPanels = {
+    temporary: 'temporaryForm',
+    schedule: 'scheduleForm',
+    preview: 'previewSection',
+  };
   const advancedEnabled = () => savedSettings?.advancedEnabled === true;
   const writing = () => savingHomepage || savingSchedule || changingTemporary || changingMode;
 
@@ -88,6 +106,12 @@
 
   function showAdvancedState(enabled = advancedEnabled()) {
     showStatus(advancedStatus, t(enabled ? 'advancedOn' : 'advancedOff'), enabled ? 'success' : '');
+  }
+
+  function failureText(error) {
+    const detail = typeof error?.message === 'string' ? error.message.trim() : '';
+    const base = t('statusSaveFail');
+    return detail ? `${base} · ${detail}` : base;
   }
 
   function fieldError(field, error, message = '') {
@@ -111,8 +135,14 @@
   }
 
   function weekday(day, length = 'long') {
-    const sunday = Date.UTC(2024, 0, 7 + day);
-    return new Intl.DateTimeFormat(language, { weekday: length, timeZone: 'UTC' }).format(sunday);
+    const key = `${length}:${day}`;
+    let label = weekdayLabels.get(key);
+    if (!label) {
+      label = new Intl.DateTimeFormat(language, { weekday: length, timeZone: 'UTC' })
+        .format(Date.UTC(2024, 0, 7 + day));
+      weekdayLabels.set(key, label);
+    }
+    return label;
   }
 
   function formatTime(value) {
@@ -120,15 +150,11 @@
       ? value
       : Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
     if (minutes === 1440) return '24:00';
-    return new Intl.DateTimeFormat(language, {
-      hour: 'numeric', minute: '2-digit', timeZone: 'UTC',
-    }).format(minutes * minute);
+    return timeOnlyFormat.format(minutes * minute);
   }
 
   function formatDate(instant) {
-    return new Intl.DateTimeFormat(language, {
-      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
-    }).format(instant);
+    return dateTimeFormat.format(instant);
   }
 
   function formatDateInput(instant) {
@@ -235,7 +261,7 @@
       const homepage = normalizeHomepage(value);
       draftUrl = { value, homepage, comparisonValue: homepage || value.trim() };
     }
-    draftRules ||= validateSchedule(readRules());
+    if (!draftRules) rememberDraftRules(validateSchedule(readRules()));
     const { rules, errors } = draftRules;
     const homepageEdited = Boolean(savedSettings && draftUrl.comparisonValue !== savedSettings.homepage);
     const rulesEdited = Boolean(savedSettings && (
@@ -307,6 +333,12 @@
     return first;
   }
 
+  function letterIcon(host) {
+    const letter = (host[0] || '?').toUpperCase().replace(/[&<>"']/g, '');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><style>rect{fill:#26604b}text{fill:#fff}@media(prefers-color-scheme:dark){rect{fill:#a6d7b7}text{fill:#112b20}}</style><rect width="64" height="64" rx="14"/><text x="32" y="43" font-family="system-ui,sans-serif" font-size="32" font-weight="600" text-anchor="middle">${letter}</text></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  }
+
   // Preset and custom icons are available locally.
   function updateLogo(url, preset) {
     const host = !preset && url ? new URL(url).hostname.replace(/^www\./, '') : '';
@@ -318,9 +350,7 @@
       logoImg.alt = t('logoPresetAlt', [preset.textContent.trim()]);
       return;
     }
-    const letter = (host[0] || '?').toUpperCase().replace(/[&<>"']/g, '');
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><style>rect{fill:#26604b}text{fill:#fff}@media(prefers-color-scheme:dark){rect{fill:#a6d7b7}text{fill:#112b20}}</style><rect width="64" height="64" rx="14"/><text x="32" y="43" font-family="system-ui,sans-serif" font-size="32" font-weight="600" text-anchor="middle">${letter}</text></svg>`;
-    logoImg.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    logoImg.src = letterIcon(host);
     logoImg.alt = host ? t('logoHostAlt', [host]) : t('logoCustomAlt');
   }
 
@@ -337,7 +367,7 @@
     }
     const nextHomepageConflicting = Boolean(
       savedSettings && state.homepageEdited && (
-        draftHomepage !== (savedSettings.persistedHomepage ?? savedSettings.homepage) ||
+        draftHomepage !== savedSettings.homepage ||
         draftHomepageNeedsRepair !== Boolean(savedSettings.needsRepair)
       ),
     );
@@ -373,7 +403,7 @@
     clearHomepageSavedFeedback();
     const { homepageEdited } = getDraftState();
     if (!homepageEdited) {
-      draftHomepage = savedSettings.persistedHomepage ?? savedSettings.homepage;
+      draftHomepage = savedSettings.homepage;
       draftHomepageNeedsRepair = Boolean(savedSettings.needsRepair);
     }
     renderDraft();
@@ -398,15 +428,33 @@
     homepageDraftEdited();
   }
 
+  function rememberDraftRules(result, raw = readRules()) {
+    draftRules = result;
+    draftRuleSigs = raw.map((rule) => rulesSignature([rule]));
+    return result;
+  }
+
   function editRules() {
-    draftRules = undefined;
+    const raw = readRules();
+    const sigs = raw.map((rule) => rulesSignature([rule]));
+    const sameLength = Boolean(draftRules) && sigs.length === draftRuleSigs.length;
+    if (!sameLength) {
+      rememberDraftRules(validateSchedule(raw), raw);
+    } else {
+      const changed = [];
+      sigs.forEach((sig, index) => {
+        if (sig !== draftRuleSigs[index]) changed.push(index);
+      });
+      if (changed.length === 1) rememberDraftRules(reviseSchedule(raw, changed[0], draftRules), raw);
+      else if (changed.length > 1) rememberDraftRules(validateSchedule(raw), raw);
+    }
     updateRuleLabels();
     if (showRuleErrors) renderRuleErrors(getDraftState().errors);
     scheduleDraftEdited();
   }
 
   function applyHomepageDraft(settings) {
-    draftHomepage = settings.persistedHomepage ?? settings.homepage;
+    draftHomepage = settings.homepage;
     draftHomepageNeedsRepair = Boolean(settings.needsRepair);
     input.value = settings.homepage;
     byId('inputWrap').classList.remove('invalid');
@@ -419,6 +467,7 @@
     rulesContainer.replaceChildren();
     for (const rule of settings.rules) addRuleRow(rule);
     draftRules = undefined;
+    draftRuleSigs = [];
     showRuleErrors = false;
     renderRuleErrors([]);
     updateRuleLabels();
@@ -426,7 +475,13 @@
 
   function renderHomepageConflict() {
     homepageConflict.hidden = !homepageConflicting;
-    if (!homepageConflicting) return;
+    if (!homepageConflicting) {
+      homepageConflictKey = '';
+      return;
+    }
+    const key = `${savedSettings.homepage}:${savedSettings.needsRepair}`;
+    if (key === homepageConflictKey) return;
+    homepageConflictKey = key;
     writeText(byId('homepageConflictMessage'), t('homepageConflict'));
     writeText(byId('homepageConflictSummary'), t('savedHomepage'));
     writeText(byId('useSavedHomepage'), t('useSavedHomepage'));
@@ -435,7 +490,13 @@
 
   function renderScheduleConflict() {
     scheduleConflict.hidden = !scheduleConflicting;
-    if (!scheduleConflicting) return;
+    if (!scheduleConflicting) {
+      scheduleConflictKey = '';
+      return;
+    }
+    const key = `${savedSettings.revision}:${rulesSignature(savedSettings.rules)}`;
+    if (key === scheduleConflictKey) return;
+    scheduleConflictKey = key;
     writeText(byId('conflictMessage'), t('scheduleConflict'));
     writeText(byId('conflictSummary'), t('savedSchedule'));
     writeText(byId('useSavedSchedule'), t('useSavedSchedule'));
@@ -461,15 +522,14 @@
   function applySaved(settings, replaceDraft = false) {
     const previous = savedSettings;
     const { homepageEdited, rulesEdited } = previous ? getDraftState() : {};
-    const homepageChanged = settings.homepage !== previous?.homepage ||
-      settings.persistedHomepage !== previous?.persistedHomepage;
+    const homepageChanged = settings.homepage !== previous?.homepage;
     const rulesChanged = settings.revision !== previous?.revision;
     const modeChanged = settings.advancedEnabled !== previous?.advancedEnabled;
     savedSettings = settings;
     const current = getDraftState();
     if (replaceDraft || (homepageChanged && !homepageEdited)) applyHomepageDraft(settings);
     else if (!current.homepageEdited) {
-      draftHomepage = settings.persistedHomepage ?? settings.homepage;
+      draftHomepage = settings.homepage;
       draftHomepageNeedsRepair = Boolean(settings.needsRepair);
     }
     const preserveRules = rulesEdited && current.rulesEdited;
@@ -499,9 +559,15 @@
     advancedToggle.checked = advanced;
     advancedToggle.disabled = !savedSettings;
     advancedToggle.setAttribute('aria-disabled', String(writing()));
-    for (const id of ['temporaryForm', 'scheduleForm', 'previewSection']) {
-      byId(id).hidden = !advanced;
+    byId('advancedSegments').hidden = !advanced;
+    for (const [key, id] of Object.entries(advancedPanels)) {
+      const selected = advanced && advancedPanel === key;
+      byId(id).hidden = !selected;
+      const tab = byId(id === 'temporaryForm' ? 'segTemporary' : id === 'scheduleForm' ? 'segSchedule' : 'segPreview');
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
     }
+    if (advanced && advancedPanel === 'schedule') scheduleDetails.open = true;
   }
 
   function renderResult(id, result, reason) {
@@ -513,11 +579,13 @@
     if (!element.firstChild) element.append(document.createElement('strong'), document.createElement('p'));
     writeText(element.firstElementChild, result.homepage);
     writeText(element.lastElementChild, reason);
+    element.lastElementChild.hidden = !reason;
   }
 
   function describeResult(result, settings) {
     if (result.source === 'schedule') {
       const rule = settings.rules.find(({ id }) => id === result.ruleId);
+      if (!rule) return t('sourceScheduleMissing');
       return t('sourceSchedule', [rule.name, describedTime(rule.start, rule.end)]);
     }
     return t(result.source === 'temporary' ? 'sourceTemporary' : 'sourceBase');
@@ -535,10 +603,9 @@
       if (previewDate.value !== value) previewDate.value = value;
     }
     const dateError = !Number.isFinite(instant);
-    const zone = new Intl.DateTimeFormat(language, { timeZoneName: 'shortOffset' });
     const zoneInstant = dateError ? now : instant;
-    const offset = zone.formatToParts(zoneInstant).find(({ type }) => type === 'timeZoneName')?.value;
-    const notes = [t('previewZone', [zone.resolvedOptions().timeZone, offset || ''])];
+    const offset = zoneFormat.formatToParts(zoneInstant).find(({ type }) => type === 'timeZoneName')?.value;
+    const notes = [t('previewZone', [zoneName, offset || ''])];
     if (previewMode === 'custom' && !dateError && repeatsLocalTime(instant)) notes.push(t('repeatedLocalTime'));
     writeText(byId('previewZone'), notes.join(' '));
     byId('previewExpiry').hidden = !temporaryHomepage;
@@ -584,25 +651,30 @@
     if (!savedSettings) return;
     const now = Date.now();
     const advanced = advancedEnabled();
-    const { temporaryHomepage } = savedSettings;
-    const result = resolveHomepage(savedSettings, now);
-    const active = advanced && result.source === 'temporary';
-    const reason = active
-      ? t('currentTemporary', [
-          formatDate(temporaryHomepage.expiresAt),
-          resolveHomepage(savedSettings, temporaryHomepage.expiresAt).homepage,
-        ])
-      : describeResult(result, savedSettings);
-    renderResult('currentResult', result, reason);
-    endTemporary.hidden = !active;
-    if (!advanced) return;
-    renderTemporaryControls(now, active);
-    renderPreview(now);
-
-    const boundaries = [minute - (now % minute)];
-    if (temporaryHomepage?.startsAt > now) boundaries.push(temporaryHomepage.startsAt - now);
-    if (temporaryHomepage?.expiresAt > now) boundaries.push(temporaryHomepage.expiresAt - now);
-    clockTimer = setTimeout(updateClock, Math.min(...boundaries));
+    let delay = minute - (now % minute);
+    try {
+      const { temporaryHomepage } = savedSettings;
+      const result = resolveHomepage(savedSettings, now);
+      const active = advanced && result.source === 'temporary';
+      const reason = active
+        ? t('currentTemporary', [
+            formatDate(temporaryHomepage.expiresAt),
+            resolveHomepage(savedSettings, temporaryHomepage.expiresAt).homepage,
+          ])
+        : describeResult(result, savedSettings);
+      renderResult('currentResult', result, reason);
+      endTemporary.hidden = !active;
+      if (!advanced) return;
+      renderTemporaryControls(now, active);
+      renderPreview(now);
+      const boundaries = [delay];
+      if (temporaryHomepage?.startsAt > now) boundaries.push(temporaryHomepage.startsAt - now);
+      if (temporaryHomepage?.expiresAt > now) boundaries.push(temporaryHomepage.expiresAt - now);
+      delay = Math.min(...boundaries);
+    } catch {
+      // 说明文案失败时仍按下一分钟刷新。
+    }
+    if (advanced) clockTimer = setTimeout(updateClock, delay);
   }
 
   async function refreshSavedSettings() {
@@ -694,7 +766,7 @@
         showStatus(statusEl, t('statusOtherPageUpdate'), 'error');
         refreshPending = true;
       } else {
-        showStatus(statusEl, t('statusSaveFail'), 'error');
+        showStatus(statusEl, failureText(error), 'error');
       }
     } finally {
       savingHomepage = false;
@@ -704,6 +776,14 @@
       renderDraft();
       if (refreshPending) void refreshSavedSettings();
     }
+  });
+
+  byId('advancedSegments').addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-panel]');
+    if (!tab || !advancedEnabled()) return;
+    advancedPanel = tab.dataset.panel;
+    renderMode();
+    if (advancedPanel === 'preview') renderPreview();
   });
 
   scheduleForm.addEventListener('submit', async (event) => {
@@ -746,7 +826,7 @@
         showStatus(scheduleStatus, t('statusOtherPageUpdate'), 'error');
         refreshPending = true;
       } else {
-        showStatus(scheduleStatus, t('statusSaveFail'), 'error');
+        showStatus(scheduleStatus, failureText(error), 'error');
       }
     } finally {
       savingSchedule = false;
@@ -772,8 +852,8 @@
     try {
       applySaved(await saveAdvancedEnabled(enabled));
       showAdvancedState(enabled);
-    } catch {
-      showStatus(advancedStatus, t('statusSaveFail'), 'error');
+    } catch (error) {
+      showStatus(advancedStatus, failureText(error), 'error');
     } finally {
       changingMode = false;
       renderMode();
@@ -802,8 +882,8 @@
       const message = {
         TEMPORARY_CONFLICT: 'temporaryChanged',
         INVALID_TEMPORARY_EXPIRY: 'invalidTemporaryDate',
-      }[error?.code] || 'statusSaveFail';
-      showStatus(temporaryStatus, t(message), 'error');
+      }[error?.code];
+      showStatus(temporaryStatus, message ? t(message) : failureText(error), 'error');
       refreshPending = true;
       return false;
     } finally {
@@ -881,7 +961,7 @@
     input.focus();
   });
   byId('keepHomepageDraft').addEventListener('click', () => {
-    draftHomepage = savedSettings.persistedHomepage ?? savedSettings.homepage;
+    draftHomepage = savedSettings.homepage;
     draftHomepageNeedsRepair = Boolean(savedSettings.needsRepair);
     homepageDraftEdited();
     saveBtn.focus();
@@ -909,9 +989,15 @@
     renderPreview();
   });
   retryBtn.addEventListener('click', initialize);
+  let returnRefreshTimer = 0;
   function refreshOnReturn() {
     updateClock();
-    if (savedSettings) void refreshSavedSettings();
+    if (!savedSettings) return;
+    clearTimeout(returnRefreshTimer);
+    returnRefreshTimer = setTimeout(() => {
+      returnRefreshTimer = 0;
+      void refreshSavedSettings();
+    }, 50);
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshOnReturn();

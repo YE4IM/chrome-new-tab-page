@@ -37,27 +37,45 @@ function showRecovery(text) {
 async function redirect() {
   const openedAt = new Date();
   const useConfig = (config) => updateHomepage(rulesApi.resolveHomepage(config, openedAt).homepage);
+  let navigated = false;
+  const go = () => {
+    if (navigated) return;
+    try {
+      location.replace(homepage);
+      navigated = true;
+    } catch {
+      showRecovery(msg('recoveryRedirectFail'));
+    }
+  };
 
   // 先设置恢复计时器，确保快速跳转失败时手动链接仍可用。
   recoveryTimer = setTimeout(() => showRecovery(msg('recoverySlow')), 3000);
-  const cachedConfig = settingsApi?.readHomepageMirror();
+  const cachedConfig = settingsApi?.readHomepageMirror?.() || rulesApi?.readHomepageMirror?.();
   if (cachedConfig) {
     useConfig(cachedConfig);
-  } else {
-    try {
-      useConfig(await settingsApi.loadSettings(useConfig));
-    } catch {
-      // 等待本机读取期间，另一个标签页可能已重建缓存。
-      const availableConfig = settingsApi?.readHomepageMirror();
-      if (availableConfig) useConfig(availableConfig);
-      showRecovery(msg('recoveryLoadFail'));
-    }
+    go();
+    return;
   }
   try {
-    location.replace(homepage);
+    // 镜像在 loadSettings 返回前写好，跳转不会打断这次写入。
+    useConfig(await settingsApi.loadSettings());
+    go();
   } catch {
-    showRecovery(msg('recoveryRedirectFail'));
+    // 等待本机读取期间，另一个标签页可能已重建缓存。
+    const availableConfig = settingsApi?.readHomepageMirror?.() || rulesApi?.readHomepageMirror?.();
+    if (availableConfig) {
+      useConfig(availableConfig);
+      showRecovery(msg('recoveryLoadFail'));
+      go();
+      return;
+    }
+    showRecovery(msg('recoveryLoadFail'));
   }
 }
 
-redirect();
+if (globalThis.__ntpNavigating) {
+  homepage = globalThis.__ntpNavigating;
+  recoveryTimer = setTimeout(() => showRecovery(msg('recoverySlow')), 3000);
+} else {
+  redirect();
+}
