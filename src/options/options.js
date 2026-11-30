@@ -17,6 +17,7 @@
   const {
     DEFAULT_HOMEPAGE, normalizeHomepage, loadSettings, saveSettings,
     saveSchedule, saveAdvancedEnabled, saveTemporaryHomepage, clearTemporaryHomepage,
+    savePause, clearPause, saveExceptions, switchProfile, saveProfiles, buildBackup, importSettings,
   } = HomepageSettings;
   const { resolveHomepage, validateSchedule, reviseSchedule } = HomepageRules;
   const form = byId('settingsForm');
@@ -58,7 +59,7 @@
   const weekdayLabels = new Map();
   const dayOrder = [1, 2, 3, 4, 5, 6, 0];
   const minute = 60_000;
-  const settingsKeys = ['homepage', 'homepageSchedule', 'temporaryHomepage', 'advancedEnabled'];
+  const settingsKeys = ['homepage', 'homepageSchedule', 'temporaryHomepage', 'advancedEnabled', 'pause', 'exceptions', 'profiles'];
 
   let savedSettings = null;
   let draftRevision;
@@ -76,6 +77,7 @@
   let savingSchedule = false;
   let changingTemporary = false;
   let changingMode = false;
+  let savingExtras = false;
   let refreshPending = false;
   let refreshing = false;
   let writesStarted = 0;
@@ -83,6 +85,13 @@
   let scheduleBtnRevertTimer;
   let clockTimer;
   let previewMode = 'now';
+  let exceptionDraft = [];
+  let exceptionBaseKey = '';
+  let exceptionDirty = false;
+  let exceptionConflictNoted = false;
+  let exceptionsPaintKey = '';
+  let exceptionForcePaint = false;
+  let weekPaintKey = '';
   let advancedPanel = 'temporary';
   let homepageConflictKey = '';
   let scheduleConflictKey = '';
@@ -91,9 +100,16 @@
     temporary: 'temporaryForm',
     schedule: 'scheduleForm',
     preview: 'previewSection',
+    backup: 'backupSection',
+  };
+  const advancedTabs = {
+    temporary: 'segTemporary',
+    schedule: 'segSchedule',
+    preview: 'segPreview',
+    backup: 'segBackup',
   };
   const advancedEnabled = () => savedSettings?.advancedEnabled === true;
-  const writing = () => savingHomepage || savingSchedule || changingTemporary || changingMode;
+  const writing = () => savingHomepage || savingSchedule || changingTemporary || changingMode || savingExtras;
 
   function writeText(element, value) {
     if (element.textContent !== value) element.textContent = value;
@@ -381,9 +397,10 @@
     renderScheduleConflict();
     if (scheduleNewlyConflicted) scheduleDetails.open = true;
     saveBtn.disabled = savingHomepage || changingMode || homepageConflicting || !state.canSaveHomepage;
-    saveScheduleBtn.disabled = savingSchedule || changingMode || scheduleConflicting || !state.canSaveSchedule;
+    saveScheduleBtn.disabled = savingSchedule || savingExtras || changingMode || scheduleConflicting || !state.canSaveSchedule;
     updateLogo(state.homepage, matched);
-    renderPreview();
+    renderPreview(Date.now(), state);
+    paintWeek();
     return state;
   }
 
@@ -563,11 +580,17 @@
     for (const [key, id] of Object.entries(advancedPanels)) {
       const selected = advanced && advancedPanel === key;
       byId(id).hidden = !selected;
-      const tab = byId(id === 'temporaryForm' ? 'segTemporary' : id === 'scheduleForm' ? 'segSchedule' : 'segPreview');
+      const tab = byId(advancedTabs[key]);
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
     }
+    const pauseActions = byId('pauseActions');
+    pauseActions.hidden = !advanced;
+    const pause = savedSettings?.pause;
+    const paused = advanced && pause && (pause.until === null || pause.until > Date.now());
+    byId('resumePause').hidden = !paused;
     if (advanced && advancedPanel === 'schedule') scheduleDetails.open = true;
+    renderExtras();
   }
 
   function renderResult(id, result, reason) {
@@ -577,21 +600,33 @@
       return;
     }
     if (!element.firstChild) element.append(document.createElement('strong'), document.createElement('p'));
-    writeText(element.firstElementChild, result.homepage);
+    const shown = result.source === 'pause' ? t('pauseRecovery') : result.homepage;
+    writeText(element.firstElementChild, shown);
+    element.firstElementChild.title = shown;
     writeText(element.lastElementChild, reason);
     element.lastElementChild.hidden = !reason;
   }
 
   function describeResult(result, settings) {
+    if (result.source === 'pause') return t('sourcePause');
+    if (result.source === 'exception') {
+      const exception = (settings.exceptions || []).find(({ id }) => id === result.ruleId);
+      return t('sourceException', [exception?.name || exception?.date || '']);
+    }
     if (result.source === 'schedule') {
       const rule = settings.rules.find(({ id }) => id === result.ruleId);
       if (!rule) return t('sourceScheduleMissing');
       return t('sourceSchedule', [rule.name, describedTime(rule.start, rule.end)]);
     }
-    return t(result.source === 'temporary' ? 'sourceTemporary' : 'sourceBase');
+    if (result.source === 'temporary') return t('sourceTemporary');
+    return '';
   }
 
-  function renderPreview(now = Date.now()) {
+  function previewExceptions() {
+    return exceptionDirty ? exceptionDraft : (savedSettings?.exceptions || []);
+  }
+
+  function renderPreview(now = Date.now(), draftState) {
     if (!advancedEnabled()) return;
     const { temporaryHomepage } = savedSettings;
     if (previewMode === 'expiry' && !temporaryHomepage) previewMode = 'now';
@@ -610,10 +645,12 @@
     writeText(byId('previewZone'), notes.join(' '));
     byId('previewExpiry').hidden = !temporaryHomepage;
 
-    const { homepage, rules, errors, homepageEdited, rulesEdited } = getDraftState();
-    byId('previewDraft').hidden = !(homepageEdited || rulesEdited);
+    const { homepage, rules, errors, homepageEdited, rulesEdited } = draftState || getDraftState();
+    const exceptions = previewExceptions();
+    const exceptionErrors = HomepageRules.validateExceptions(exceptions).errors;
+    byId('previewDraft').hidden = !(homepageEdited || rulesEdited || exceptionDirty);
     const error = byId('previewError');
-    const message = dateError ? t('invalidDate') : !homepage || errors.length ? t('previewInvalidDraft') : '';
+    const message = dateError ? t('invalidDate') : !homepage || errors.length || exceptionErrors.length ? t('previewInvalidDraft') : '';
     fieldError(previewDate, error, dateError ? message : '');
     error.hidden = !message;
     if (message) {
@@ -621,9 +658,14 @@
       renderResult('previewResult');
       return;
     }
-    const config = { homepage, rules, temporaryHomepage, advancedEnabled: true };
+    const config = {
+      homepage, rules, temporaryHomepage, advancedEnabled: true,
+      pause: savedSettings.pause || null,
+      exceptions,
+    };
     const result = resolveHomepage(config, instant);
-    renderResult('previewResult', result, describeResult(result, config));
+    const reason = result.source === 'base' ? '' : describeResult(result, config);
+    renderResult('previewResult', result, reason);
   }
 
   function proposedExpiry(now) {
@@ -656,17 +698,11 @@
       const { temporaryHomepage } = savedSettings;
       const result = resolveHomepage(savedSettings, now);
       const active = advanced && result.source === 'temporary';
-      const reason = active
-        ? t('currentTemporary', [
-            formatDate(temporaryHomepage.expiresAt),
-            resolveHomepage(savedSettings, temporaryHomepage.expiresAt).homepage,
-          ])
-        : describeResult(result, savedSettings);
-      renderResult('currentResult', result, reason);
+      renderResult('currentResult', result, '');
       endTemporary.hidden = !active;
       if (!advanced) return;
       renderTemporaryControls(now, active);
-      renderPreview(now);
+      renderPreview(now, getDraftState());
       const boundaries = [delay];
       if (temporaryHomepage?.startsAt > now) boundaries.push(temporaryHomepage.startsAt - now);
       if (temporaryHomepage?.expiresAt > now) boundaries.push(temporaryHomepage.expiresAt - now);
@@ -708,6 +744,10 @@
   function setScheduleDisabled(disabled) {
     for (const fieldset of scheduleFieldsets) fieldset.disabled = disabled;
   }
+
+  byId('openShortcutPage').addEventListener('click', () => {
+    if (chrome.tabs?.create) void chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  });
 
   async function initialize() {
     setHomepageDisabled(true);
@@ -788,7 +828,7 @@
 
   scheduleForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (savingSchedule || changingMode || !savedSettings || !advancedEnabled() || scheduleConflicting) return;
+    if (savingSchedule || savingExtras || changingMode || !savedSettings || !advancedEnabled() || scheduleConflicting) return;
     const { rules, errors, canSaveSchedule } = getDraftState();
     if (!canSaveSchedule) return;
     if (errors.length) {
@@ -988,6 +1028,393 @@
     previewMode = 'expiry';
     renderPreview();
   });
+  function profileItems() {
+    return savedSettings?.profiles?.items || [];
+  }
+
+  function renderProfiles() {
+    const select = byId('profileSelect');
+    const profiles = savedSettings?.profiles;
+    if (!profiles || !select.replaceChildren) return;
+    select.replaceChildren();
+    for (const item of profiles.items) {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name || t('profileDefault');
+      select.append(option);
+    }
+    select.value = profiles.activeId;
+    const active = profiles.items.find((item) => item.id === profiles.activeId);
+    const name = byId('profileName');
+    if (!document.activeElement || document.activeElement !== name) name.value = active?.name || '';
+  }
+
+  function exceptionKey(list) {
+    return JSON.stringify((list || []).map(({ id, name, date, start, end, homepage }) => [
+      id, name, date, start, end, homepage,
+    ]));
+  }
+
+  function paintExceptions({ force = false } = {}) {
+    const root = byId('exceptions');
+    if (!root.replaceChildren) return;
+    const key = exceptionKey(exceptionDraft);
+    const replace = force || exceptionForcePaint;
+    exceptionForcePaint = false;
+    const editing = typeof root.contains === 'function' && root.contains(document.activeElement);
+    if (!replace && (editing || (key === exceptionsPaintKey && root.children.length === exceptionDraft.length))) return;
+    exceptionsPaintKey = key;
+    root.replaceChildren();
+    exceptionDraft.forEach((exception, index) => {
+      const row = document.createElement('div');
+      row.className = 'rule';
+      const name = document.createElement('input');
+      name.value = exception.name || '';
+      name.setAttribute('aria-label', t('ruleName', [String(index + 1)]));
+      const date = document.createElement('input');
+      date.type = 'date';
+      date.value = exception.date || '';
+      const start = document.createElement('input');
+      start.type = 'time';
+      start.value = exception.start || '';
+      const end = document.createElement('input');
+      end.type = 'time';
+      end.value = exception.end || '';
+      const homepage = document.createElement('input');
+      homepage.value = exception.homepage || '';
+      homepage.placeholder = t('urlPlaceholder');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-reset small';
+      remove.textContent = t('removeRule');
+      remove.addEventListener('click', () => {
+        if (savingExtras) return;
+        exceptionDirty = true;
+        exceptionDraft.splice(index, 1);
+        exceptionsPaintKey = '';
+        weekPaintKey = '';
+        paintExceptions({ force: true });
+        paintWeek();
+      });
+      const read = () => {
+        if (savingExtras) return;
+        exceptionDirty = true;
+        exceptionDraft[index] = {
+          id: exception.id,
+          name: name.value.trim(),
+          date: date.value,
+          start: start.value,
+          end: end.value,
+          homepage: homepage.value,
+        };
+        renderExceptionErrors();
+        weekPaintKey = '';
+        paintWeek();
+        if (advancedPanel === 'preview') renderPreview(Date.now(), getDraftState());
+      };
+      for (const field of [name, date, start, end, homepage]) field.addEventListener('input', read);
+      row.append(name, date, start, end, homepage, remove);
+      root.append(row);
+    });
+    renderExceptionErrors();
+  }
+
+  function renderExceptionErrors() {
+    const errors = HomepageRules.validateExceptions(exceptionDraft).errors;
+    const list = byId('exceptionErrors');
+    list.hidden = !errors.length;
+    if (list.replaceChildren) {
+      list.replaceChildren();
+      for (const error of errors) {
+        const item = document.createElement('li');
+        item.textContent = error.code === 'overlap' ? t('exceptionOverlap') : t('exceptionInvalid');
+        list.append(item);
+      }
+    }
+  }
+
+  function renderExtras() {
+    if (!savedSettings) return;
+    const savedExceptions = savedSettings.exceptions || [];
+    const savedKey = exceptionKey(savedExceptions);
+    if (!exceptionDirty && exceptionBaseKey !== savedKey) {
+      exceptionDraft = savedExceptions.map((item) => ({ ...item }));
+      exceptionBaseKey = savedKey;
+      exceptionConflictNoted = false;
+    } else if (exceptionDirty && exceptionBaseKey !== savedKey) {
+      if (!exceptionConflictNoted) {
+        exceptionConflictNoted = true;
+        showStatus(scheduleStatus, t('exceptionConflict'), 'error');
+      }
+    } else {
+      exceptionConflictNoted = false;
+    }
+    renderProfiles();
+    paintExceptions();
+    paintWeek();
+  }
+
+  function paintWeek() {
+    const view = byId('weekView');
+    if (!savedSettings || !view.replaceChildren) return;
+    const today = new Date();
+    const shownRules = getDraftState().rules;
+    const shownExceptions = HomepageRules.sanitizeExceptions(previewExceptions()).exceptions;
+    const weekKey = `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}:${rulesSignature(shownRules)}:${exceptionKey(shownExceptions)}`;
+    if (weekKey === weekPaintKey && view.children.length) return;
+    weekPaintKey = weekKey;
+    const days = HomepageRules.describeWeek({
+      rules: shownRules,
+      exceptions: shownExceptions,
+    }, today.getTime());
+    view.replaceChildren();
+    for (const day of days) {
+      const row = document.createElement('div');
+      row.className = 'week-row';
+      const label = document.createElement('span');
+      label.className = 'week-label';
+      label.textContent = weekday(day.day, 'short');
+      const track = document.createElement('div');
+      track.className = 'week-track';
+      for (const segment of day.segments) {
+        const bar = document.createElement('span');
+        bar.className = 'week-bar ' + segment.kind;
+        if (bar.style) {
+          bar.style.left = `${(segment.start / 1440) * 100}%`;
+          bar.style.width = `${((segment.end - segment.start) / 1440) * 100}%`;
+        }
+        bar.title = t('weekSegmentTitle', [segment.label, segment.homepage]);
+        track.append(bar);
+      }
+      row.append(label, track);
+      view.append(row);
+    }
+  }
+
+  function syncExceptionDraft() {
+    exceptionDraft = (savedSettings?.exceptions || []).map((item) => ({ ...item }));
+    exceptionBaseKey = exceptionKey(exceptionDraft);
+    exceptionDirty = false;
+    exceptionConflictNoted = false;
+    exceptionsPaintKey = '';
+  }
+
+  byId('addException').addEventListener('click', () => {
+    if (writing()) return;
+    const today = new Date();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    exceptionDirty = true;
+    exceptionDraft.push({
+      id: crypto.randomUUID(),
+      name: '',
+      date: `${today.getFullYear()}-${month}-${day}`,
+      start: '09:00',
+      end: '17:00',
+      homepage: savedSettings?.homepage || DEFAULT_HOMEPAGE,
+    });
+    exceptionsPaintKey = '';
+    weekPaintKey = '';
+    paintExceptions({ force: true });
+    paintWeek();
+  });
+  byId('saveExceptions').addEventListener('click', async () => {
+    if (writing() || !savedSettings || !advancedEnabled() || typeof saveExceptions !== 'function') return;
+    savingExtras = true;
+    const writeId = ++writesStarted;
+    renderMode();
+    try {
+      const saved = await saveExceptions({ exceptions: exceptionDraft, expectedRevision: savedSettings.revision });
+      exceptionDraft = saved.exceptions.map((item) => ({ ...item }));
+      exceptionBaseKey = exceptionKey(exceptionDraft);
+      exceptionDirty = false;
+      exceptionConflictNoted = false;
+      exceptionsPaintKey = '';
+      exceptionForcePaint = true;
+      weekPaintKey = '';
+      if (writesStarted === writeId) applySaved(saved, true);
+      else refreshPending = true;
+      showStatus(scheduleStatus, t('statusSaved'), 'success');
+    } catch (error) {
+      showStatus(scheduleStatus, error?.code === 'SCHEDULE_CONFLICT' ? t('scheduleConflict') : t('exceptionInvalid'), 'error');
+      refreshPending = true;
+    } finally {
+      savingExtras = false;
+      renderMode();
+      renderDraft();
+      if (refreshPending) void refreshSavedSettings();
+    }
+  });
+  byId('pause15').addEventListener('click', () => changePause({ durationMs: 15 * 60 * 1000 }));
+  byId('pause60').addEventListener('click', () => changePause({ durationMs: 60 * 60 * 1000 }));
+  byId('pauseManual').addEventListener('click', () => changePause({ until: null }));
+  byId('resumePause').addEventListener('click', () => changePause(null));
+  async function changePause(request) {
+    if (writing() || !advancedEnabled()) return;
+    savingExtras = true;
+    const writeId = ++writesStarted;
+    renderMode();
+    try {
+      const saved = request ? await savePause(request) : await clearPause();
+      if (writesStarted === writeId) applySaved(saved);
+      else refreshPending = true;
+      showStatus(advancedStatus, t(request ? 'pauseSaved' : 'pauseCleared'), 'success');
+    } catch (error) {
+      showStatus(advancedStatus, failureText(error), 'error');
+      refreshPending = true;
+    } finally {
+      savingExtras = false;
+      renderMode();
+      renderDraft();
+      if (refreshPending) void refreshSavedSettings();
+    }
+  }
+  byId('useCurrentTab').addEventListener('click', async () => {
+    try {
+      const tabs = await chrome.tabs.query({ currentWindow: true });
+      const ownPrefix = chrome.runtime.getURL('');
+      const active = tabs.find((tab) => tab.active);
+      const source = tabs
+        .filter((tab) => tab !== active && tab.url && !tab.url.startsWith(ownPrefix))
+        .sort((left, right) => (right.lastAccessed || 0) - (left.lastAccessed || 0))[0];
+      const homepage = normalizeHomepage(source?.url || '');
+      if (!homepage) {
+        showStatus(statusEl, t('currentTabRejected'), 'error');
+        return;
+      }
+      input.value = homepage;
+      editDraft();
+      input.dispatchEvent?.(new Event('input'));
+      showStatus(statusEl, t('statusDirty'));
+    } catch {
+      showStatus(statusEl, t('currentTabRejected'), 'error');
+    }
+  });
+  async function saveProfileChange(operation) {
+    if (writing() || !savedSettings) return;
+    savingExtras = true;
+    const writeId = ++writesStarted;
+    renderMode();
+    try {
+      const saved = await operation();
+      if (writesStarted === writeId) applySaved(saved);
+      else refreshPending = true;
+      showStatus(byId('profileStatus'), t('statusSaved'), 'success');
+    } catch {
+      showStatus(byId('profileStatus'), t('profileConflict'), 'error');
+      refreshPending = true;
+    } finally {
+      savingExtras = false;
+      renderMode();
+      renderDraft();
+      if (refreshPending) void refreshSavedSettings();
+    }
+  }
+
+  byId('switchProfile').addEventListener('click', async () => {
+    if (writing() || !savedSettings || typeof switchProfile !== 'function') return;
+    savingExtras = true;
+    const writeId = ++writesStarted;
+    renderMode();
+    try {
+      const saved = await switchProfile(byId('profileSelect').value, savedSettings.profiles.revision);
+      syncExceptionDraft();
+      exceptionForcePaint = true;
+      weekPaintKey = '';
+      if (writesStarted === writeId) applySaved(saved, true);
+      else refreshPending = true;
+      showStatus(byId('profileStatus'), t('profileSwitched'), 'success');
+    } catch {
+      showStatus(byId('profileStatus'), t('profileConflict'), 'error');
+      refreshPending = true;
+    } finally {
+      savingExtras = false;
+      renderMode();
+      renderDraft();
+      if (refreshPending) void refreshSavedSettings();
+    }
+  });
+  byId('renameProfile').addEventListener('click', () => {
+    if (!savedSettings || typeof saveProfiles !== 'function') return;
+    const profiles = savedSettings.profiles;
+    const name = byId('profileName').value.trim();
+    const items = profiles.items.map((item) => item.id === profiles.activeId ? { ...item, name } : item);
+    return saveProfileChange(() => saveProfiles({ ...profiles, items }, profiles.revision));
+  });
+  byId('addProfile').addEventListener('click', () => {
+    if (!savedSettings || typeof saveProfiles !== 'function') return;
+    const profiles = savedSettings.profiles;
+    const items = [...profiles.items, {
+      id: crypto.randomUUID(),
+      name: byId('profileName').value.trim(),
+      homepage: savedSettings.homepage,
+      rules: savedSettings.rules,
+      exceptions: savedSettings.exceptions || [],
+    }];
+    return saveProfileChange(() => saveProfiles({ ...profiles, items }, profiles.revision));
+  });
+  byId('deleteProfile').addEventListener('click', async () => {
+    if (writing() || !savedSettings || typeof saveProfiles !== 'function') return;
+    const profiles = savedSettings.profiles;
+    if (profiles.items.length < 2) {
+      showStatus(byId('profileStatus'), t('profileKeepOne'), 'error');
+      return;
+    }
+    const selected = byId('profileSelect').value;
+    if (selected === profiles.activeId) {
+      showStatus(byId('profileStatus'), t('profileDeleteActive'), 'error');
+      return;
+    }
+    return saveProfileChange(() => saveProfiles({
+      ...profiles,
+      items: profiles.items.filter((item) => item.id !== selected),
+    }, profiles.revision));
+  });
+  byId('exportSettings').addEventListener('click', () => {
+    if (!savedSettings || typeof buildBackup !== 'function') return;
+    const file = new Blob([JSON.stringify(buildBackup(savedSettings), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'homepage-new-tab.json';
+    link.click?.();
+    setTimeout(() => URL.revokeObjectURL?.(url), 1500);
+    showStatus(byId('backupStatus'), t('exportDone'), 'success');
+  });
+  byId('importFile').addEventListener('change', async (event) => {
+    const file = event.target?.files?.[0];
+    if (!file || typeof importSettings !== 'function' || writing() || !savedSettings) {
+      if (event.target) event.target.value = '';
+      return;
+    }
+    savingExtras = true;
+    const writeId = ++writesStarted;
+    renderMode();
+    try {
+      const parsed = JSON.parse(await file.text());
+      const saved = await importSettings(parsed);
+      exceptionDraft = (saved.exceptions || []).map((item) => ({ ...item }));
+      exceptionBaseKey = exceptionKey(exceptionDraft);
+      exceptionDirty = false;
+      exceptionConflictNoted = false;
+      exceptionsPaintKey = '';
+      exceptionForcePaint = true;
+      weekPaintKey = '';
+      if (writesStarted === writeId) applySaved(saved, true);
+      else refreshPending = true;
+      showStatus(byId('backupStatus'), t('importDone'), 'success');
+    } catch {
+      showStatus(byId('backupStatus'), t('importRejected'), 'error');
+      refreshPending = true;
+    } finally {
+      savingExtras = false;
+      if (event.target) event.target.value = '';
+      renderMode();
+      renderDraft();
+      if (refreshPending) void refreshSavedSettings();
+    }
+  });
+
   retryBtn.addEventListener('click', initialize);
   let returnRefreshTimer = 0;
   function refreshOnReturn() {

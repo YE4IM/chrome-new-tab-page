@@ -2,6 +2,33 @@
 
 [**English**](./CHANGELOG.md) | [中文](./CHANGELOG-zh-CN.md)
 
+## [2.4.1] - 2026-11-30
+
+Options opens the browser shortcut page so the three suggested shortcuts can be changed there.
+
+### Added
+
+- Under Shortcuts, **Open the browser shortcut page** opens `chrome://extensions/shortcuts`. The suggested shortcuts are Alt+Shift+O for settings, Alt+Shift+Y to end the temporary homepage, and Alt+Shift+H to pause redirects for one hour.
+
+## 2.4.0 - 2026-11-30
+
+Pause redirects, cover a single date, keep named profiles, and move settings with a JSON file.
+
+### Added
+
+- Pause redirects for 15 minutes, 1 hour, or until you resume. While paused, a new tab stays on the recovery page.
+- Date exceptions override the weekly schedule for one date, including overnight, and a week view shows the saved schedule.
+- Named profiles store a base homepage, weekly schedule, and date exceptions. Pause and the temporary homepage stay on the device when you switch.
+- Export and import settings as JSON. An invalid file is rejected.
+- Use the current tab’s address to fill the base homepage. The extension adds the `activeTab` permission for that button.
+- Shortcuts open settings, end the temporary homepage, or pause redirects for one hour.
+- A few minutes before a temporary homepage ends, the toolbar icon shows the remaining minutes. The extension adds the `alarms` permission for that reminder.
+
+### Changed
+
+- With advanced features on, a new tab checks pause, then the temporary homepage, then a date exception, then the weekly schedule, then the base homepage.
+- Settings saved before 2.4.0 become the default profile.
+
 ## [2.3.2] - 2026-11-30
 
 New tabs that already have a saved homepage redirect from the page head, and advanced settings are grouped into tabs. A homepage left in Chrome sync is no longer imported.
@@ -72,7 +99,7 @@ Homepage changes now apply only to the device where you save them, with fixes fo
 ### Maintenance & Dependencies
 
 - Updated the installation instructions to use the current repository URL and renamed the Simplified Chinese introduction to `README-zh-CN.md`.
-- Moved the [browser test report](./docs/实机测试报告.md) and its [screenshots](./docs/screenshots/) under `docs/`.
+- Moved the browser test report and its screenshots under `docs/`.
 
 ## [2.2.1] - 2026-11-12
 
@@ -103,6 +130,7 @@ The first release lets Chrome open a homepage of your choice in every new tab. T
 - Use the options and recovery pages in English or Simplified Chinese. The extension follows the browser language and falls back to English.
 - The extension requests only the `storage` permission and loads site icons locally.
 
+[2.4.1]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.3.2...v2.4.1
 [2.3.2]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/YE4IM/chrome-new-tab-page/compare/v2.2.2...v2.3.0

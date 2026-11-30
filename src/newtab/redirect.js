@@ -6,14 +6,19 @@
   try {
     const cached = rules.readHomepageMirror();
     if (cached) {
-      const homepage = rules.resolveHomepage(cached, new Date()).homepage;
-      location.replace(homepage);
-      globalThis.__ntpNavigating = homepage;
+      const resolved = rules.resolveHomepage(cached, new Date());
+      if (resolved.source === 'pause') {
+        globalThis.__ntpPaused = true;
+      } else {
+        location.replace(resolved.homepage);
+        globalThis.__ntpNavigating = resolved.homepage;
+      }
     }
   } catch {
     // 镜像不可读时改走本机存储。
   }
-  if (!globalThis.__ntpNavigating) {
+  // 暂停只显示恢复页。存储层留到用户点继续时再加载。
+  if (!globalThis.__ntpNavigating && !globalThis.__ntpPaused) {
     document.write('<script src="../shared/settings.js"></script>');
   }
 })();

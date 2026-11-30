@@ -183,8 +183,9 @@
     return { rules, needsRepair: errors.length > 0 };
   }
 
-  const MIRROR_VERSION = 2;
+  const MIRROR_VERSION = 3;
   const HOMEPAGE_MIRROR_KEY = 'localHomepageConfigV1';
+  const TEMPORARY_LEAD_MS = 5 * 60 * 1000;
 
   function readHomepageMirror() {
     try {
@@ -194,12 +195,184 @@
           normalizeHomepage(cached.homepage) !== cached.homepage || !Array.isArray(cached.rules)) return null;
       const { rules, needsRepair } = sanitizeSchedule(cached.rules);
       const temporaryHomepage = normalizeTemporaryHomepage(cached.temporaryHomepage);
-      if (needsRepair || (cached.temporaryHomepage !== null && !temporaryHomepage)) return null;
-      return { homepage: cached.homepage, rules, temporaryHomepage, advancedEnabled: cached.advancedEnabled };
+      const pause = cached.pause == null ? null : normalizePause(cached.pause);
+      const { exceptions, needsRepair: exceptionsNeedRepair } = cached.exceptions == null
+        ? { exceptions: [], needsRepair: false }
+        : sanitizeExceptions(cached.exceptions);
+      if (needsRepair || exceptionsNeedRepair ||
+          (cached.temporaryHomepage !== null && !temporaryHomepage) ||
+          (cached.pause != null && !pause)) return null;
+      return {
+        homepage: cached.homepage, rules, temporaryHomepage, advancedEnabled: cached.advancedEnabled, pause, exceptions,
+      };
     } catch {
       return null;
     }
   }
+
+  function normalizePause(record) {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+    if (record.until === null) return { until: null };
+    if (!Number.isInteger(record.until) || Math.abs(record.until) > 8.64e15) return null;
+    return { until: record.until };
+  }
+
+  function pauseActive(pause, timestamp) {
+    return Boolean(pause) && (pause.until === null || timestamp < pause.until);
+  }
+
+  function localDateKey(date) {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+  }
+
+  function shiftDateKey(value, days) {
+    const [year, month, day] = value.split('-').map(Number);
+    return localDateKey(new Date(year, month - 1, day + days));
+  }
+
+  function validDateKey(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  }
+
+  function normalizeException(raw, index, errors) {
+    const invalid = (field) => errors.push({ code: 'invalidException', index, field });
+    if (!raw || typeof raw !== 'object') {
+      invalid('id');
+      return null;
+    }
+    const errorCount = errors.length;
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    const start = timeToMinutes(raw.start);
+    const end = timeToMinutes(raw.end);
+    const homepage = normalizeHomepage(raw.homepage);
+    if (!id) invalid('id');
+    if (!validDateKey(raw.date)) invalid('date');
+    if (start === null) invalid('start');
+    if (end === null) invalid('end');
+    if (start !== null && start === end) invalid('end');
+    if (!homepage) invalid('homepage');
+    if (errors.length !== errorCount) return null;
+    return { id, name, date: raw.date, start: raw.start, end: raw.end, homepage };
+  }
+
+  function exceptionSegments(exception) {
+    const start = timeToMinutes(exception.start);
+    const end = timeToMinutes(exception.end);
+    if (start < end) return [{ date: exception.date, start, end }];
+    const segments = [{ date: exception.date, start, end: MINUTES_PER_DAY }];
+    if (end > 0) segments.push({ date: shiftDateKey(exception.date, 1), start: 0, end });
+    return segments;
+  }
+
+  function checkExceptions(rawExceptions, repair) {
+    const exceptions = [];
+    const errors = [];
+    if (!Array.isArray(rawExceptions)) {
+      errors.push({ code: 'invalidException', index: -1, field: 'id' });
+      return { exceptions, errors };
+    }
+    const ids = new Set();
+    const segmentsByDate = new Map();
+    for (const [index, raw] of rawExceptions.entries()) {
+      const exception = normalizeException(raw, index, errors);
+      if (!exception) continue;
+      if (ids.has(exception.id)) {
+        errors.push({ code: 'invalidException', index, field: 'id' });
+        continue;
+      }
+      const segments = exceptionSegments(exception);
+      const errorCount = errors.length;
+      for (const segment of segments) {
+        const others = segmentsByDate.get(segment.date) || [];
+        for (const other of others) {
+          const start = Math.max(segment.start, other.start);
+          const end = Math.min(segment.end, other.end);
+          if (start < end) {
+            errors.push({ code: 'overlap', index, otherIndex: other.index, date: segment.date, start, end });
+          }
+        }
+      }
+      if (repair && errors.length !== errorCount) continue;
+      ids.add(exception.id);
+      exceptions.push(exception);
+      for (const segment of segments) {
+        const list = segmentsByDate.get(segment.date) || [];
+        list.push({ ...segment, index });
+        segmentsByDate.set(segment.date, list);
+      }
+    }
+    return { exceptions, errors };
+  }
+
+  function validateExceptions(exceptions) {
+    const result = checkExceptions(exceptions, false);
+    result.inputCount = Array.isArray(exceptions) ? exceptions.length : 0;
+    return result;
+  }
+
+  function sanitizeExceptions(rawExceptions) {
+    const { exceptions, errors } = checkExceptions(rawExceptions, true);
+    return { exceptions, needsRepair: errors.length > 0 };
+  }
+
+  function weekStartMonday(instant) {
+    const date = new Date(instant);
+    const mondayOffset = (date.getDay() + 6) % 7;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() - mondayOffset);
+  }
+
+  function describeWeek({ rules = [], exceptions = [] }, instant) {
+    const monday = weekStartMonday(instant);
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index);
+      return { day: date.getDay(), date: localDateKey(date), segments: [] };
+    });
+    const byDate = new Map(days.map((day) => [day.date, day]));
+    const byWeekday = new Map(days.map((day) => [day.day, day]));
+    for (const rule of rules) {
+      if (!rule.enabled) continue;
+      const start = timeToMinutes(rule.start);
+      const end = timeToMinutes(rule.end);
+      for (const segment of ruleSegments(rule)) {
+        const day = byWeekday.get(segment.day);
+        if (!day) continue;
+        day.segments.push({
+          start: segment.start, end: segment.end, homepage: rule.homepage,
+          label: rule.name, kind: 'schedule', id: rule.id,
+        });
+      }
+    }
+    for (const exception of exceptions) {
+      for (const segment of exceptionSegments(exception)) {
+        const day = byDate.get(segment.date);
+        if (!day) continue;
+        day.segments.push({
+          start: segment.start, end: segment.end, homepage: exception.homepage,
+          label: exception.name || exception.homepage, kind: 'exception', id: exception.id,
+        });
+      }
+    }
+    for (const day of days) day.segments.sort((a, b) => a.start - b.start || a.end - b.end);
+    return days;
+  }
+
+  function temporaryAlarmPlan(temporaryHomepage, now = Date.now(), pause = null) {
+    if (pauseActive(pause, now)) return { badge: '', when: pause.until };
+    if (!temporaryHomepage || temporaryHomepage.expiresAt <= now) return { badge: '', when: null };
+    const remaining = temporaryHomepage.expiresAt - now;
+    if (remaining <= TEMPORARY_LEAD_MS) {
+      return { badge: String(Math.max(1, Math.ceil(remaining / 60000))), when: temporaryHomepage.expiresAt };
+    }
+    return { badge: '', when: temporaryHomepage.expiresAt - TEMPORARY_LEAD_MS };
+  }
+
+  const BACKUP_FORMAT = 'homepage-new-tab';
 
   function normalizeTemporaryHomepage(record) {
     if (!record || typeof record !== 'object') return null;
@@ -211,11 +384,16 @@
   }
 
   // 输入是存储层或表单校验后的配置。每次根据 instant 的本地时间重新匹配。
-  function resolveHomepage({ homepage, advancedEnabled, rules = [], temporaryHomepage }, instant) {
+  function resolveHomepage({
+    homepage, advancedEnabled, rules = [], temporaryHomepage, pause = null, exceptions = [],
+  }, instant) {
     const base = { homepage: homepage || DEFAULT_HOMEPAGE, source: 'base', ruleId: null };
     if (advancedEnabled !== true) return base;
     const date = new Date(instant);
     const timestamp = date.getTime();
+    if (pauseActive(pause, timestamp)) {
+      return { homepage: null, source: 'pause', ruleId: null };
+    }
     if (temporaryHomepage && temporaryHomepage.startsAt <= timestamp && timestamp < temporaryHomepage.expiresAt) {
       return { homepage: temporaryHomepage.homepage, source: 'temporary', ruleId: null };
     }
@@ -223,6 +401,16 @@
     const day = date.getDay();
     const previousDay = (day + 6) % 7;
     const minutes = date.getHours() * 60 + date.getMinutes();
+    const dateKey = localDateKey(date);
+    const previousDate = shiftDateKey(dateKey, -1);
+    for (const exception of exceptions) {
+      const start = timeToMinutes(exception.start);
+      const end = timeToMinutes(exception.end);
+      const matches = start < end
+        ? exception.date === dateKey && start <= minutes && minutes < end
+        : (exception.date === dateKey && start <= minutes) || (exception.date === previousDate && minutes < end);
+      if (matches) return { homepage: exception.homepage, source: 'exception', ruleId: exception.id };
+    }
     for (const rule of rules) {
       if (!rule.enabled) continue;
       const start = timeToMinutes(rule.start);
@@ -236,7 +424,9 @@
   }
 
   const api = {
-    DEFAULT_HOMEPAGE, normalizeHomepage, normalizeTemporaryHomepage, validateSchedule, reviseSchedule, sanitizeSchedule, resolveHomepage, readHomepageMirror,
+    DEFAULT_HOMEPAGE, normalizeHomepage, normalizeTemporaryHomepage, normalizePause, validateSchedule, reviseSchedule,
+    sanitizeSchedule, validateExceptions, sanitizeExceptions, resolveHomepage, readHomepageMirror, describeWeek,
+    temporaryAlarmPlan, TEMPORARY_LEAD_MS, MIRROR_VERSION, BACKUP_FORMAT,
   };
   root.HomepageRules = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

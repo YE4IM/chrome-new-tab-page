@@ -243,7 +243,7 @@
   }
 
   function openPopover(entry, initialIndex = null) {
-    if (entry.trigger.disabled || entry.trigger.matches(':disabled')) return;
+    if (entry.select.disabled || entry.trigger.disabled || entry.trigger.matches(':disabled')) return;
     if (activeEntry === entry && popover && !popover.list.hidden) {
       closePopover({ focusTrigger: false });
       return;
@@ -314,7 +314,7 @@
   }
 
   function handleTriggerKeydown(entry, event) {
-    if (entry.trigger.disabled || entry.trigger.matches(':disabled')) return;
+    if (entry.select.disabled || entry.trigger.disabled || entry.trigger.matches(':disabled')) return;
     const isOpen = activeEntry === entry && popover && !popover.list.hidden;
     const options = readOptions(entry.select);
 
@@ -435,6 +435,10 @@
       if (describedBy) trigger.setAttribute('aria-describedby', describedBy);
       else trigger.removeAttribute('aria-describedby');
 
+      trigger.disabled = select.disabled;
+      if (select.disabled && activeEntry === entry && popover && !popover.list.hidden) {
+        closePopover({ focusTrigger: false });
+      }
     };
 
     const syncDisplay = () => {

@@ -866,7 +866,7 @@
   }
 
   function openPopover(entry, focusInside = true) {
-    if (entry.trigger.disabled || entry.trigger.matches(':disabled')) return;
+    if (entry.input.disabled || entry.trigger.disabled || entry.trigger.matches(':disabled')) return;
     if (activeEntry === entry && popover && !popover.dialog.hidden) {
       closePopover({ focusTrigger: false });
       return;
@@ -945,6 +945,10 @@
       if (describedBy) trigger.setAttribute('aria-describedby', describedBy);
       else trigger.removeAttribute('aria-describedby');
 
+      trigger.disabled = input.disabled;
+      if (input.disabled && activeEntry === entry && popover && !popover.dialog.hidden) {
+        closePopover({ focusTrigger: false });
+      }
     };
 
     const syncDisplay = () => {

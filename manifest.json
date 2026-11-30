@@ -2,8 +2,8 @@
     "manifest_version": 3,
     "default_locale": "en",
     "name": "__MSG_extName__",
-    "version": "2.3.2",
-    "version_name": "2.3.2",
+    "version": "2.4.1",
+    "version_name": "2.4.1",
     "author": "YE4IM",
     "homepage_url": "https://github.com/YE4IM/chrome-new-tab-page",
     "description": "__MSG_extDescription__",
@@ -11,8 +11,30 @@
         "newtab": "src/newtab/newtab.html"
     },
     "permissions": [
-        "storage"
+        "storage",
+        "activeTab",
+        "alarms",
+        "tabs",
+        "offscreen"
     ],
+    "background": {
+        "service_worker": "src/background.js"
+    },
+    "action": {},
+    "commands": {
+        "open-options": {
+            "suggested_key": { "default": "Alt+Shift+O" },
+            "description": "__MSG_cmdOpenOptions__"
+        },
+        "clear-temporary": {
+            "suggested_key": { "default": "Alt+Shift+Y" },
+            "description": "__MSG_cmdClearTemporary__"
+        },
+        "pause-hour": {
+            "suggested_key": { "default": "Alt+Shift+H" },
+            "description": "__MSG_cmdPauseHour__"
+        }
+    },
     "options_ui": {
         "page": "src/options/options.html",
         "open_in_tab": true
