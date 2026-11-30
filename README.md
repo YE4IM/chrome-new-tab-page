@@ -12,6 +12,8 @@ A Chrome extension that opens a website of your choice whenever you open a new t
 
 [Go to installation](#installation)
 
+![Options page with the base homepage set to https://kagi.com/](./assets/options-en.png)
+
 ## Contents
 
 [Overview](#overview) · [Requirements](#requirements) · [Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Troubleshooting](#troubleshooting) · [Changelog](#changelog) · [License](#license)
